@@ -2017,6 +2017,13 @@
     "saveFailed": "Não deu para salvar o desenho. A próxima alteração tenta de novo.",
     "removed": "Os passos do fluxo vêm do código: o balão volta quando o desenho abrir de novo.",
     "loadFailed": "Não deu para carregar o que estava salvo deste desenho. Ele abriu sem gravar, para não apagar o que já está guardado.",
+    "axis": {
+      "group": "Direção do desenho no draw.io",
+      "vertical": "Vertical",
+      "horizontal": "Horizontal",
+      "confirmTitle": "Mudar a direção do desenho?",
+      "confirmAction": "Mudar a direção"
+    },
     "reset": {
       "button": "Reorganizar",
       "title": "Volta ao desenho gerado do código, sem as posições e as anotações guardadas",

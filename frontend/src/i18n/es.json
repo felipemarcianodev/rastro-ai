@@ -2017,6 +2017,13 @@
     "saveFailed": "No se pudo guardar el dibujo. El próximo cambio lo intenta de nuevo.",
     "removed": "Los pasos del flujo vienen del código: el globo vuelve cuando el dibujo se abra de nuevo.",
     "loadFailed": "No se pudo cargar lo que estaba guardado de este dibujo. Se abrió sin guardar, para no borrar lo que ya está guardado.",
+    "axis": {
+      "group": "Dirección del dibujo en draw.io",
+      "vertical": "Vertical",
+      "horizontal": "Horizontal",
+      "confirmTitle": "¿Cambiar la dirección del dibujo?",
+      "confirmAction": "Cambiar dirección"
+    },
     "reset": {
       "button": "Reorganizar",
       "title": "Vuelve al dibujo generado del código, sin las posiciones y las anotaciones guardadas",

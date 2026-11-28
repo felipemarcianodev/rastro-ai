@@ -32,6 +32,17 @@ app-drawio-view {
   margin-left: var(--space-3);
 }
 
+// Direção do grafo no draw.io: os dois botões juntos, como um par (o pressionado é o que vale).
+.drawio-axis {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: var(--space-3);
+
+  .btn-small {
+    margin-left: 0;
+  }
+}
+
 .drawio-frame {
   flex: 1;
   min-height: 0;

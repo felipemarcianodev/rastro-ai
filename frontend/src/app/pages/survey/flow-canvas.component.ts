@@ -21,7 +21,7 @@ import { DrawingSwitcherComponent } from './drawing-switcher.component';
 import { Latest } from '../../core/graph/latest';
 import { StepMove, stepFrom } from '../../core/graph/keyboard';
 import { COLLAPSED_PREFIX, collapsedOwner } from '../../core/graph/collapse';
-import { graphToDrawio } from '../../core/graph/drawio';
+import { codeReference, graphToDrawio } from '../../core/graph/drawio';
 import { HostLinkOf } from '../../core/graph/link-template';
 import { SvgColors, httpLabel, toMermaid, toSvg } from '../../core/graph/export';
 import {
@@ -30,6 +30,9 @@ import {
   saveLayoutDirection,
   LayoutDirection,
   NodeBox,
+  DRAWIO_AXIS_DIRECTION,
+  DrawioAxis,
+  drawioNodeSize,
   isOutsideCanvas,
 } from '../../core/graph/layout';
 import { FOLD_ACTION, FOLD_GLYPH, FoldState, foldStates } from '../../core/graph/branches';
@@ -896,11 +899,18 @@ export class FlowCanvasComponent {
     return toMermaid(this.display(), this.direction(), this.repository());
   }
 
-  // draw.io (Fase 54): as mesmas caixas do SVG, inclusive as arrastadas.
-  exportDrawio(name: string, linkOf?: HostLinkOf): string | null {
-    const boxes = new Map(this.placed().map((p) => [p.node.id, p.box]));
-    if (boxes.size === 0) return null;
-    return graphToDrawio(this.display(), boxes, this.repository() ?? '', name, { repeats: this.repeats(), direction: this.direction(), linkOf });
+  // draw.io (Fase 54): o mesmo desenho da tela, refeito com o tamanho de balão do draw.io (drawioNodeSize), que quebra
+  // o texto em linhas e fica bem mais estreito. As posições arrastadas na tela não vão: o draw.io guarda as dele.
+  // "axis": a direção escolhida na barra do draw.io; sem ela (o "Baixar para o draw.io"), vale a do grafo da tela.
+  exportDrawio(name: string, linkOf?: HostLinkOf, axis?: DrawioAxis): string | null {
+    if (this.placed().length === 0) return null;
+    const repository = this.repository() ?? '';
+    const sizeOf = (node: FlowNode) => drawioNodeSize(node, codeReference(node.system ?? repository, node.location));
+    const flowAxis = axis === undefined ? this.axis() : axis === DrawioAxis.Vertical ? FlowAxis.Down : FlowAxis.Right;
+    const direction = axis === undefined ? this.direction() : DRAWIO_AXIS_DIRECTION[axis];
+    const drawing = flowDrawing(this.drawn(), flowAxis, () => 0, this.systems(), sizeOf);
+    if (drawing.boxes.size === 0) return null;
+    return graphToDrawio(this.display(), drawing.boxes, repository, name, { repeats: drawing.repeats, direction, linkOf });
   }
 
   centerAfterLayout(id: string): void {
