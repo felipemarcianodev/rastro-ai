@@ -228,11 +228,13 @@ function repeatLabel(label: string): string {
 // "extraWidth": largura a mais de um passo (a etiqueta "banco", "mensagem"), que a tela desenha.
 // "systems": os sistemas do levantamento, na ordem (o primeiro é o do próprio levantamento). Dão a
 // linguagem de cada moldura; sem eles, todo trecho é .NET.
+// "sizeOf": o tamanho de cada passo (o da tela por padrão; o draw.io usa o próprio, mais estreito).
 export function flowDrawing(
   graph: FlowGraph,
   axis: FlowAxis,
   extraWidth: (node: FlowNode) => number = () => 0,
   systems: readonly SystemInfo[] = [],
+  sizeOf: (node: FlowNode, extraPx: number) => { width: number; height: number } = nodeSize,
 ): TimelineDrawing {
   // Os nós de outro sistema levam o nome dele; procura entre os trechos depois do primeiro (um
   // monorepo tem o mesmo nome no primeiro e nos seguintes).
@@ -253,7 +255,7 @@ export function flowDrawing(
   const outline: OutlineItem[] = [];
   const measure = (id: string) => {
     const node = nodes.get(id)!;
-    const size = nodeSize(node, extraWidth(node));
+    const size = sizeOf(node, extraWidth(node));
     return down ? { len: size.height, thick: size.width } : { len: size.width, thick: size.height };
   };
   // Para baixo, o cabeçalho fica em cima do passo (ocupa uma linha); para a direita, à esquerda

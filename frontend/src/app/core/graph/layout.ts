@@ -104,6 +104,50 @@ export function saveDrawioOrigin(direction: LayoutDirection): void {
   }
 }
 
+// Direção em que o grafo monta no draw.io (pedido do dono em 2026-11-28): escolhida na barra do próprio draw.io,
+// sem precisar trocar o grafo de origem. Vertical por padrão: com os balões estreitos, aproveita melhor a tela.
+export enum DrawioAxis {
+  Vertical = 0,
+  Horizontal = 1,
+}
+
+export const DRAWIO_AXIS_ORDER: readonly DrawioAxis[] = [DrawioAxis.Vertical, DrawioAxis.Horizontal];
+
+export const DRAWIO_AXIS_LABEL_KEY: Record<DrawioAxis, string> = {
+  [DrawioAxis.Vertical]: 'drawio.axis.vertical',
+  [DrawioAxis.Horizontal]: 'drawio.axis.horizontal',
+};
+
+export const DRAWIO_AXIS_GLYPH: Record<DrawioAxis, string> = {
+  [DrawioAxis.Vertical]: '↓',
+  [DrawioAxis.Horizontal]: '⇉',
+};
+
+// A direção de desenho que o .drawio usa para as portas das ligações (a mesma do grafo da tela em cada eixo).
+export const DRAWIO_AXIS_DIRECTION: Record<DrawioAxis, LayoutDirection> = {
+  [DrawioAxis.Vertical]: LayoutDirection.Timeline,
+  [DrawioAxis.Horizontal]: LayoutDirection.Horizontal,
+};
+
+const DRAWIO_AXIS_KEY = 'rastro.drawioAxis';
+
+export function readDrawioAxis(): DrawioAxis {
+  try {
+    const saved = localStorage.getItem(DRAWIO_AXIS_KEY);
+    return saved !== null && Number(saved) === DrawioAxis.Horizontal ? DrawioAxis.Horizontal : DrawioAxis.Vertical;
+  } catch {
+    return DrawioAxis.Vertical;
+  }
+}
+
+export function saveDrawioAxis(axis: DrawioAxis): void {
+  try {
+    localStorage.setItem(DRAWIO_AXIS_KEY, String(axis));
+  } catch {
+    // Armazenamento bloqueado: a direção vale só nesta visita.
+  }
+}
+
 export interface NodeBox {
   x: number;
   y: number;
@@ -134,6 +178,53 @@ export function nodeSize(node: FlowNode, extraPx = 0): { width: number; height: 
   const guard = node.kind === NodeKind.Decision && node.label.includes(GUARD_ARROW);
   const wanted = Math.ceil(CHROME_PX + fold + extraPx + (guard ? GUARD_GAP_PX : 0) + node.label.length * CHAR_PX);
   return { width: Math.max(base.width, Math.min(wanted, (guard ? MAX_GUARD_WIDTH : MAX_NODE_WIDTH) + extraPx)), height: base.height };
+}
+
+// Tamanho do passo no draw.io (pedido do dono em 2026-11-28: os balões estavam grandes demais). Lá o texto quebra
+// linha (whiteSpace=wrap), então a largura não precisa levar o nome inteiro numa linha, como na tela: mira cerca de
+// DRAWIO_TEXT_PX de texto por linha e cresce na altura. O draw.io só quebra no espaço, por isso o balão nunca fica mais
+// estreito que a palavra mais longa (um "string.IsNullOrWhiteSpace(query)" vazaria do balão).
+export const DRAWIO_MIN_WIDTH = 100;
+export const DRAWIO_MAX_WIDTH = 280;
+const DRAWIO_TEXT_PX = 160;
+// Fonte do draw.io (Helvetica 12px): ~6,6px por caractere; o padding é dos dois lados. A referência do código
+// ("repositório · Arquivo.cs:15") vai numa segunda linha, em monoespaçada de 9px.
+const DRAWIO_CHAR_PX = 6.6;
+const DRAWIO_REF_CHAR_PX = 5.4;
+const DRAWIO_PAD_PX = 24;
+const DRAWIO_LINE_PX = 16;
+const DRAWIO_REF_LINE_PX = 12;
+const DRAWIO_MIN_HEIGHT = 36;
+
+const wordsOf = (text: string) => text.split(/\s+/).filter((w) => w !== '');
+
+// Quantas linhas o draw.io usa: quebra palavra por palavra, cada linha até a largura do texto.
+function wrappedLines(words: readonly string[], charPx: number, width: number): number {
+  let lines = words.length > 0 ? 1 : 0;
+  let used = 0;
+  for (const word of words) {
+    const px = word.length * charPx;
+    const next = used === 0 ? px : used + charPx + px;
+    if (used > 0 && next > width) {
+      lines++;
+      used = px;
+    } else {
+      used = next;
+    }
+  }
+  return lines;
+}
+
+export function drawioNodeSize(node: FlowNode, reference: string | null = null): { width: number; height: number } {
+  const words = wordsOf(node.label);
+  const refWords = wordsOf(reference ?? '');
+  const longest = Math.max(0, ...words.map((w) => w.length * DRAWIO_CHAR_PX), ...refWords.map((w) => w.length * DRAWIO_REF_CHAR_PX));
+  // A referência quebra linha sem alargar o balão: só a palavra mais longa dela conta (em "longest").
+  const total = node.label.length * DRAWIO_CHAR_PX;
+  const text = Math.min(DRAWIO_MAX_WIDTH - DRAWIO_PAD_PX, Math.max(longest, Math.min(total, DRAWIO_TEXT_PX)));
+  const width = Math.max(DRAWIO_MIN_WIDTH, Math.ceil(text + DRAWIO_PAD_PX));
+  const height = wrappedLines(words, DRAWIO_CHAR_PX, text) * DRAWIO_LINE_PX + wrappedLines(refWords, DRAWIO_REF_CHAR_PX, text) * DRAWIO_REF_LINE_PX + DRAWIO_PAD_PX;
+  return { width, height: Math.max(DRAWIO_MIN_HEIGHT, height) };
 }
 
 function baseSize(node: FlowNode): { width: number; height: number } {

@@ -1540,6 +1540,14 @@ Na 0.12.0, o dono clicava no draw.io e ele não abria: aparecia só o aviso "Dis
 - [x] Testes `WEB-DRIO-041` a `043`.
 - [x] A janela continuava mostrando a tela antiga depois de o pacote ser atualizado. A API mandava o `index.html` sem `Cache-Control`, e o WebView2 reaproveitava do disco a página guardada, que apontava para o `main` da versão anterior; no Chrome, que nunca tinha guardado a página, a correção aparecia. O `index.html` da tela e o do draw.io passam a sair com `Cache-Control: no-cache` (a janela confere a versão a cada abertura, pelo ETag); os arquivos com hash no nome seguem como estão. Quem já tem a página guardada a recebe nova assim que o guardado vence ou o cache da janela é limpo. Testes `API-CACHE-001` e `002`.
 
+## Draw.io com balões compactos e direção na própria barra `[x]` (pedido do dono em 2026-11-28)
+
+No draw.io os balões do grafo saíam grandes demais: herdavam a largura da tela (de 232 a 252 px no mínimo e até 440 px num passo ou 640 px numa validação), feita para o texto caber numa linha só. E o desenho montava na direção do grafo de origem, então para vê-lo na vertical era preciso trocar o grafo e voltar ao draw.io.
+
+- [x] Tamanho próprio do draw.io (`drawioNodeSize`): o texto quebra em linhas, a largura mira cerca de 160 px de texto (de 100 a 280 px) e a altura cresce com as linhas, contando a linha da referência do código. O balão nunca fica mais estreito que a palavra mais longa, porque o draw.io só quebra no espaço. O grafo é disposto de novo com esses tamanhos, para os balões ficarem juntos; as posições arrastadas na tela não vão para o draw.io, que guarda as dele.
+- [x] Seletor "Vertical / Horizontal" na barra do draw.io, só quando a origem é o grafo, com vertical por padrão e a escolha lembrada no navegador. A troca remonta o desenho (o grafo volta à tela por um instante, porque é ele que gera o XML); com posições ou anotações guardadas, pede confirmação e as apaga antes, como o "Reorganizar".
+- [x] Testes `WEB-DRIO-044` a `050`.
+
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 
 O Dependabot propôs o Roslyn 5.12 (`Microsoft.CodeAnalysis.CSharp.Workspaces` e `Workspaces.MSBuild`). Ele exige o MSBuild 18.7.1, e o MSBuild vem do SDK do .NET instalado na máquina de quem usa (MSBuildLocator): o SDK 10.0.1xx traz o MSBuild 18.0, o 10.0.2xx traz o 18.3, e só a faixa 10.0.3xx em diante atende. O dono decidiu ficar no Roslyn 5.9 por ora, e o Dependabot deixou de propor versão nova do Roslyn.

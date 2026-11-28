@@ -63,7 +63,7 @@ import { FlowMapViewComponent, MapTab } from './flow-map-view.component';
 import { BusinessViewComponent } from './business-view.component';
 import { DrawioViewComponent } from './drawio-view.component';
 import { AddToBoardDialogComponent } from '../boards/add-to-board-dialog.component';
-import { LayoutDirection, directionFromSlug, isOutsideCanvas, readDrawioOrigin, readLayoutDirection, saveDrawioOrigin, saveLayoutDirection } from '../../core/graph/layout';
+import { DrawioAxis, LayoutDirection, directionFromSlug, isOutsideCanvas, readDrawioAxis, readDrawioOrigin, saveDrawioAxis, readLayoutDirection, saveDrawioOrigin, saveLayoutDirection } from '../../core/graph/layout';
 import { DrawioStatusService } from '../../core/drawio-status.service';
 import { DRAWING_LABEL_KEY } from './drawing-switcher.component';
 import { FlowSummary } from '../../core/graph/summary';
@@ -205,6 +205,11 @@ export class SurveyPage {
   protected readonly drawioSource = signal(DrawioSource.Graph);
   protected readonly drawioBaseline = signal<DrawioBaseline | null>(null);
   protected readonly drawioSaveId = signal<string | null>(null);
+  // Direção do grafo no draw.io (escolhida na barra dele) e se o desenho abriu com posições ou anotações guardadas.
+  protected readonly drawioAxis = signal(readDrawioAxis());
+  protected readonly drawioHadSaved = signal(false);
+  // O seletor de direção só vale para o grafo: o mapa e a visão de negócio têm desenho próprio.
+  protected readonly drawioAxisShown = computed(() => (this.drawioSource() === DrawioSource.Graph ? this.drawioAxis() : null));
   private drawioGenerated = '';
   private drawioShiftOf: { x: number; y: number } | null = null;
   private readonly drawioStatus = inject(DrawioStatusService);
@@ -577,6 +582,7 @@ export class SurveyPage {
       this.drawioSource.set(source);
       this.drawioBaseline.set(drawioBaseline(xml, merged, shift));
       this.drawioSaveId.set(layout ? id : null);
+      this.drawioHadSaved.set(!!layout && (layout.cells.length > 0 || !!layout.annotations));
       this.drawioXml.set(merged);
       this.applyDirection(LayoutDirection.Drawio);
     };
@@ -665,11 +671,22 @@ export class SurveyPage {
     });
   }
 
-  // Abre o draw.io pelo grafo horizontal: troca o desenho e tenta como na abertura direta, até o canvas ter o XML.
-  private openDrawioFromGraph(): void {
+  // Direção escolhida na barra do draw.io: o draw.io remonta o grafo nela. O grafo de origem volta à tela por um instante
+  // (é ele que gera o desenho) e o draw.io reabre, como na abertura direta. O guardado já foi apagado, se havia.
+  protected onDrawioAxis(axis: DrawioAxis): void {
+    saveDrawioAxis(axis);
+    this.drawioAxis.set(axis);
+    const origin = this.editing() ? (this.drawioBeforeEdit ?? LayoutDirection.Horizontal) : readDrawioOrigin();
+    this.drawioBeforeEdit = null;
+    this.openDrawioFromGraph(isOutsideCanvas(origin) ? LayoutDirection.Horizontal : origin);
+  }
+
+  // Abre o draw.io por um grafo (o horizontal, por padrão): troca o desenho e tenta como na abertura direta, até o
+  // canvas ter o XML.
+  private openDrawioFromGraph(graph: LayoutDirection = LayoutDirection.Horizontal): void {
     clearTimeout(this.drawioTimer);
     this.drawioAttempts = 0;
-    this.applyDirection(LayoutDirection.Horizontal);
+    this.applyDirection(graph);
     if (this.drawioPending()) this.drawioTimer = setTimeout(() => this.tryOpenDrawio(), DRAWIO_OPEN_RETRY_MS);
     else this.drawioPending.set(true);
   }
@@ -688,9 +705,9 @@ export class SurveyPage {
     }
     const name = this.exportName();
     this.api.links(id).subscribe({
-      next: (links) => done(this.drawioView()?.exportDrawio(name, hostLinkResolver(links)) ?? null),
+      next: (links) => done(this.drawioView()?.exportDrawio(name, hostLinkResolver(links), this.drawioAxis()) ?? null),
       // Sem os links, o desenho abre do mesmo jeito, só sem o link de cada balão.
-      error: () => done(this.drawioView()?.exportDrawio(name) ?? null),
+      error: () => done(this.drawioView()?.exportDrawio(name, undefined, this.drawioAxis()) ?? null),
     });
   }
 
@@ -969,7 +986,7 @@ export class SurveyPage {
   }
 
   // O componente que desenha o que está na tela (mapa, visão de negócio ou grafo), se já existe.
-  private drawioView(): { exportDrawio(name: string, linkOf?: HostLinkOf): string | null } | undefined {
+  private drawioView(): { exportDrawio(name: string, linkOf?: HostLinkOf, axis?: DrawioAxis): string | null } | undefined {
     return this.showMap() ? this.mapView() : this.showBusiness() ? this.businessView() : this.canvas();
   }
 

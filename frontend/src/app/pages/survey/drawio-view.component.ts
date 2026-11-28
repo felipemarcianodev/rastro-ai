@@ -7,7 +7,7 @@ import { snapToGrid } from '../../core/graph/business-layout';
 import { DrawioSource, StepPosition } from '../../core/models';
 import { LanguageService } from '../../core/i18n/i18n';
 import { UiLanguage } from '../../core/i18n/language';
-import { LayoutDirection } from '../../core/graph/layout';
+import { DRAWIO_AXIS_GLYPH, DRAWIO_AXIS_LABEL_KEY, DRAWIO_AXIS_ORDER, DrawioAxis, LayoutDirection } from '../../core/graph/layout';
 import { ThemeService } from '../../core/theme.service';
 import { ConfirmDialogComponent } from './confirm-dialog.component';
 import { DrawingSwitcherComponent } from './drawing-switcher.component';
@@ -71,6 +71,15 @@ enum DrawioState {
       @if (switcher()) {
         <app-drawing-switcher [active]="LayoutDirection.Drawio" [drawioAvailable]="true" [restricted]="editing()" [allowDrawio]="true" [vertical]="false" (pick)="directionChange.emit($event)" />
       }
+      @if (axis() !== null) {
+        <div class="drawio-axis" role="group" [attr.aria-label]="'drawio.axis.group' | translate">
+          @for (option of axisOrder; track option) {
+            <button type="button" class="btn btn-g btn-small" [attr.aria-pressed]="option === axis()" (click)="chooseAxis(option)">
+              <span aria-hidden="true">{{ axisGlyph[option] }}</span> {{ axisLabelKey[option] | translate }}
+            </button>
+          }
+        </div>
+      }
       @if (surveyId()) {
         <button type="button" class="btn btn-g btn-small" (click)="confirmingReset.set(true)" [title]="'drawio.reset.title' | translate">{{ 'drawio.reset.button' | translate }}</button>
       }
@@ -96,6 +105,9 @@ enum DrawioState {
     }
     @if (confirmingReset()) {
       <app-confirm-dialog [title]="'drawio.reset.confirmTitle' | translate" [text]="'drawio.reset.confirmText' | translate" [confirmLabel]="'drawio.reset.confirmAction' | translate" [busy]="resetting()" (confirm)="confirmReset()" (cancel)="confirmingReset.set(false)" />
+    }
+    @if (pendingAxis() !== null) {
+      <app-confirm-dialog [title]="'drawio.axis.confirmTitle' | translate" [text]="'drawio.reset.confirmText' | translate" [confirmLabel]="'drawio.axis.confirmAction' | translate" [busy]="resetting()" (confirm)="confirmAxis()" (cancel)="pendingAxis.set(null)" />
     }
   `,
 })
@@ -123,6 +135,16 @@ export class DrawioViewComponent {
   readonly directionChange = output<LayoutDirection>();
   // O "Reorganizar" apagou o guardado: a página gera o desenho do código de novo e manda para o editor (reload).
   readonly reorganized = output<void>();
+  // Direção do grafo no draw.io: sem valor, o seletor não aparece (mapa, visão de negócio, quadro). "hadSaved" diz se
+  // o desenho abriu com posições ou anotações guardadas; com elas (ou com o que se gravou aqui), trocar pede confirmação.
+  readonly axis = input<DrawioAxis | null>(null);
+  readonly hadSaved = input(false);
+  readonly axisChange = output<DrawioAxis>();
+  protected readonly axisOrder = DRAWIO_AXIS_ORDER;
+  protected readonly axisLabelKey = DRAWIO_AXIS_LABEL_KEY;
+  protected readonly axisGlyph = DRAWIO_AXIS_GLYPH;
+  protected readonly pendingAxis = signal<DrawioAxis | null>(null);
+  private savedHere = false;
 
   protected readonly LayoutDirection = LayoutDirection;
   protected readonly State = DrawioState;
@@ -289,6 +311,7 @@ export class DrawioViewComponent {
       this.api.saveDrawioLayout(id, source, { cells: changes.cells, annotations: changes.annotations }).subscribe({
         next: () => {
           this.savedSignature = signature;
+          this.savedHere = true;
           this.announceSaved();
         },
         error: () => this.saveError.set(SAVE_FAILED_KEY),
@@ -342,6 +365,40 @@ export class DrawioViewComponent {
     this.saved.set(true);
     clearTimeout(this.savedTimer);
     this.savedTimer = setTimeout(() => this.saved.set(false), DRAWIO_SAVED_MS);
+  }
+
+  // Trocar a direção remonta o desenho do código: sem nada guardado troca na hora; com guardado, confirma e apaga antes.
+  protected chooseAxis(axis: DrawioAxis): void {
+    if (axis === this.axis()) return;
+    if (this.surveyId() && (this.hadSaved() || this.savedHere)) {
+      this.pendingAxis.set(axis);
+      return;
+    }
+    clearTimeout(this.saveTimer);
+    this.pendingXml = null;
+    this.axisChange.emit(axis);
+  }
+
+  protected confirmAxis(): void {
+    const axis = this.pendingAxis();
+    const id = this.surveyId();
+    if (axis === null || !id) return;
+    clearTimeout(this.saveTimer);
+    this.pendingXml = null;
+    this.resetting.set(true);
+    this.api.resetDrawioLayout(id, this.source()).subscribe({
+      next: () => {
+        this.resetting.set(false);
+        this.pendingAxis.set(null);
+        this.savedHere = false;
+        this.axisChange.emit(axis);
+      },
+      error: () => {
+        this.resetting.set(false);
+        this.pendingAxis.set(null);
+        this.saveError.set(RESET_FAILED_KEY);
+      },
+    });
   }
 
   protected confirmReset(): void {

@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component, signal } from '@angular/core';
 import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { DrawioBaseline } from '../../core/graph/drawio-merge';
-import { LayoutDirection } from '../../core/graph/layout';
+import { DrawioAxis, LayoutDirection } from '../../core/graph/layout';
 import { DrawioSource } from '../../core/models';
 import { DRAWIO_ACTION_LOAD, DRAWIO_LOAD_TIMEOUT_MS, DRAWIO_PATH, DRAWIO_SAVE_DEBOUNCE_MS, DRAWIO_SAVED_MS, DrawioViewComponent } from './drawio-view.component';
 
@@ -381,4 +381,75 @@ describe('DrawioViewComponent (Fase 64)', () => {
 
     http.expectOne((r) => r.method === 'PUT' && r.url === '/api/surveys/s1/drawio/0').flush(null);
   }));
+});
+
+// Direção do grafo no draw.io, escolhida na barra dele (pedido do dono em 2026-11-28).
+@Component({
+  imports: [DrawioViewComponent],
+  template: `<app-drawio-view [xml]="'<mxfile>um</mxfile>'" [surveyId]="surveyId()" [axis]="axis()" [hadSaved]="hadSaved()" (axisChange)="chosen.push($event)" />`,
+})
+class AxisHostComponent {
+  readonly surveyId = signal<string | null>('s1');
+  readonly axis = signal<DrawioAxis | null>(DrawioAxis.Vertical);
+  readonly hadSaved = signal(false);
+  readonly chosen: DrawioAxis[] = [];
+}
+
+describe('DrawioViewComponent: direção do desenho', () => {
+  function setupAxis(init: (host: AxisHostComponent) => void = () => undefined) {
+    TestBed.configureTestingModule({ imports: [AxisHostComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(AxisHostComponent);
+    init(fixture.componentInstance);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>('.drawio-axis button'));
+    return { fixture, el, host: fixture.componentInstance, buttons, http: TestBed.inject(HttpTestingController) };
+  }
+
+  // WEB-DRIO-048
+  it('semDirecao_naoTemOSeletor_eComDirecao_marcaAAtual', () => {
+    const none = setupAxis((host) => host.axis.set(null));
+    expect(none.el.querySelector('.drawio-axis')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const { buttons } = setupAxis();
+    expect(buttons().map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['↓ Vertical', '⇉ Horizontal']);
+    expect(buttons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+  });
+
+  // WEB-DRIO-049
+  it('semNadaGuardado_trocaNaHora_semConfirmarNemApagar', () => {
+    const { el, host, buttons, fixture, http } = setupAxis();
+
+    buttons()[0].click();
+    buttons()[1].click();
+    fixture.detectChanges();
+
+    expect(host.chosen).toEqual([DrawioAxis.Horizontal]);
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    http.expectNone((r) => r.method === 'DELETE');
+  });
+
+  // WEB-DRIO-050
+  it('comGuardado_confirmaAntes_apagaOGuardadoETroca_eCancelarNaoTroca', () => {
+    const { el, host, buttons, fixture, http } = setupAxis((h) => h.hadSaved.set(true));
+
+    buttons()[1].click();
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('[role="alertdialog"] .btn-g')!.click();
+    fixture.detectChanges();
+    expect(host.chosen).toEqual([]);
+    http.expectNone((r) => r.method === 'DELETE');
+
+    buttons()[1].click();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alertdialog"]')?.textContent).toContain('Mudar a direção do desenho?');
+    el.querySelector<HTMLButtonElement>('[role="alertdialog"] .btn-danger')!.click();
+    fixture.detectChanges();
+    http.expectOne((r) => r.method === 'DELETE' && r.url === '/api/surveys/s1/drawio/0').flush(null);
+    fixture.detectChanges();
+
+    expect(host.chosen).toEqual([DrawioAxis.Horizontal]);
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+  });
 });
