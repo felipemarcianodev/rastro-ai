@@ -1540,6 +1540,14 @@ Na 0.12.0, o dono clicava no draw.io e ele não abria: aparecia só o aviso "Dis
 - [x] Testes `WEB-DRIO-041` a `043`.
 - [x] A janela continuava mostrando a tela antiga depois de o pacote ser atualizado. A API mandava o `index.html` sem `Cache-Control`, e o WebView2 reaproveitava do disco a página guardada, que apontava para o `main` da versão anterior; no Chrome, que nunca tinha guardado a página, a correção aparecia. O `index.html` da tela e o do draw.io passam a sair com `Cache-Control: no-cache` (a janela confere a versão a cada abertura, pelo ETag); os arquivos com hash no nome seguem como estão. Quem já tem a página guardada a recebe nova assim que o guardado vence ou o cache da janela é limpo. Testes `API-CACHE-001` e `002`.
 
+## Excluir levantamento pela lista da tela inicial `[x]` (pedido do dono em 2026-11-28)
+
+O dono quer limpar a lista: levantamento que falhou ou ficou antigo só se excluía abrindo cada um. A rota `DELETE api/surveys/{id}` já existe e a tela do levantamento já a usa; falta oferecer na lista, como a tela de quadros faz.
+
+- [x] Botão "Excluir" em cada linha da lista, ao lado de "Abrir", com o nome do levantamento no rótulo para o leitor de tela. Não aparece em levantamento na fila ou em análise (a API recusa, com `SURVEY_RUNNING`).
+- [x] Confirmação no diálogo do tema, com os mesmos textos da tela do levantamento. Confirmado, a linha sai da lista (e da seleção para o quadro) e aparece o aviso "Levantamento de ... excluído."; se a API recusar, o aviso de erro fica na lista e a linha continua.
+- [x] Testes da tela.
+
 ## Draw.io com balões compactos e direção na própria barra `[x]` (pedido do dono em 2026-11-28)
 
 No draw.io os balões do grafo saíam grandes demais: herdavam a largura da tela (de 232 a 252 px no mínimo e até 440 px num passo ou 640 px numa validação), feita para o texto caber numa linha só. E o desenho montava na direção do grafo de origem, então para vê-lo na vertical era preciso trocar o grafo e voltar ao draw.io.
