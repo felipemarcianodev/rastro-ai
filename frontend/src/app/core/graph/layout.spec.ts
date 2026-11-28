@@ -28,7 +28,7 @@ describe('drawioNodeSize', () => {
   it('referenciaDoCodigo_cresceNaAltura_semAlargarAlemDaPalavraMaisLonga', () => {
     const node = { id: 'a', kind: NodeKind.Method, label: 'Search' };
     const plain = drawioNodeSize(node);
-    const withRef = drawioNodeSize(node, 'planuz · SearchController.cs:15');
+    const withRef = drawioNodeSize(node, 'loja · PedidosController.cs:15');
 
     expect(withRef.height).toBeGreaterThan(plain.height);
     expect(withRef.width).toBeLessThan(160);
