@@ -417,6 +417,18 @@ describe('DrawioViewComponent: direção do desenho', () => {
     expect(buttons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
   });
 
+  // WEB-DRIO-051 (passo de UX da release 0.13.0): em 360 px a barra não cabia numa linha, a barra de desenhos encolhia
+  // até virar uma coluna de botões e o "Reorganizar" saía cortado. Agora o que não cabe desce de linha.
+  it('barraEstreita_quebraDeLinha_eABarraDeDesenhosNaoEncolhe', () => {
+    TestBed.configureTestingModule({ imports: [HostComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(HostComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(getComputedStyle(el.querySelector('.drawio-bar')!).flexWrap).toBe('wrap');
+    expect(getComputedStyle(el.querySelector('.drawio-bar app-drawing-switcher')!).flexShrink).toBe('0');
+  });
+
   // WEB-DRIO-049
   it('semNadaGuardado_trocaNaHora_semConfirmarNemApagar', () => {
     const { el, host, buttons, fixture, http } = setupAxis();
