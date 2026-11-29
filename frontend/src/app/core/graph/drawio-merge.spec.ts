@@ -148,4 +148,15 @@ describe('drawio-merge (Fase 65)', () => {
     expect(drawioShift(GENERATED, boxes)).toEqual({ x: 40, y: 30 });
     expect(drawioShift(GENERATED, new Map())).toBeNull();
   });
+
+  // WEB-DRMG-014 (passo de UX da release 0.13.0): um balão guardado numa versão anterior (retângulo de 149 x 64) esticava o
+  // círculo do evento da notação de processo. A forma de tamanho fixo fica no tamanho dela, centrada no lugar guardado.
+  it('applyDrawioLayout_formaDeTamanhoFixo_mantemOTamanho_eCentraNoLugarGuardado', () => {
+    const fixed = GENERATED.replace('<mxCell style="rhombus" vertex="1" parent="1"><mxGeometry x="40" y="200" width="240" height="110"', '<mxCell style="rhombus;aspect=fixed;" vertex="1" parent="1"><mxGeometry x="40" y="200" width="44" height="44"');
+
+    const merged = applyDrawioLayout(fixed, { cells: [{ rastroId: 'b2', x: 500, y: 600, width: 144, height: 64 }], annotations: null });
+
+    const shape = geometryOf(merged, 'n1');
+    expect([shape.getAttribute('x'), shape.getAttribute('y'), shape.getAttribute('width'), shape.getAttribute('height')]).toEqual(['550', '610', '44', '44']);
+  });
 });

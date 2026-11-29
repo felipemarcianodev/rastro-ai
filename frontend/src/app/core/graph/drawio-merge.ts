@@ -68,6 +68,14 @@ function rootOf(doc: Document): Element | null {
   return doc.getElementsByTagName('root')[0] ?? null;
 }
 
+// Estilo do balão (no mxCell de dentro do UserObject) e a marca de forma de tamanho fixo (aspect=fixed).
+const FIXED_SHAPE = /(^|;)aspect=fixed(;|$)/;
+
+function styleOf(cell: Element): string {
+  const inner = cell.localName === 'mxCell' ? cell : (Array.from(cell.children).find((c) => c.localName === 'mxCell') ?? null);
+  return inner?.getAttribute('style') ?? '';
+}
+
 function geometryOf(cell: Element): Element | null {
   const inner = cell.localName === 'mxCell' ? cell : (Array.from(cell.children).find((c) => c.localName === 'mxCell') ?? null);
   return inner ? (Array.from(inner.children).find((c) => c.localName === 'mxGeometry') ?? null) : null;
@@ -95,6 +103,15 @@ export function applyDrawioLayout(xml: string, saved: DrawioAnnotated): string {
     const cell = byId.get(child.getAttribute('rastroId') ?? '');
     const geometry = cell ? geometryOf(child) : null;
     if (!cell || !geometry) continue;
+    // Forma de tamanho fixo (evento e gateway da notação de processo): o tamanho guardado pode ser de um balão de outra
+    // versão e esticaria o círculo ou o losango. Fica o tamanho da forma, centrado onde a pessoa deixou o balão.
+    if (FIXED_SHAPE.test(styleOf(child))) {
+      const width = Number(geometry.getAttribute('width')) || cell.width;
+      const height = Number(geometry.getAttribute('height')) || cell.height;
+      geometry.setAttribute('x', String(round(cell.x + (cell.width - width) / 2)));
+      geometry.setAttribute('y', String(round(cell.y + (cell.height - height) / 2)));
+      continue;
+    }
     geometry.setAttribute('x', String(round(cell.x)));
     geometry.setAttribute('y', String(round(cell.y)));
     geometry.setAttribute('width', String(round(cell.width)));
