@@ -1578,6 +1578,14 @@ A entrega da 0.13.0 mostrou cinco pontos em que a governança não alcançou a I
 - [x] Barra ou cabeçalho que ganha controle se confere em 360 px na própria fase, com o caminho do print por emulação de tela (`CLAUDE.md` e skill `executar-plano-faseado`).
 - [x] Mudança no `.drawio` gerado se confere com um desenho guardado na versão anterior (`CLAUDE.md` e as duas skills), e o passo de UX da release ganha o roteiro de montagem da loja fictícia.
 
+## Defeitos do draw.io achados na gravação dos vídeos `[ ]` (pedido do dono em 2026-11-29)
+
+Gravando o episódio 15 da série (draw.io dentro do Rastro), com o pacote 0.13.0, um `RASTRO_HOME` temporário e as fixtures públicas `NegocioPedidos` e `NegocioPagamentos`, apareceram três defeitos. Nenhum foi corrigido ainda; cada um entra com teste e com a conferência em 1440 e 360 px.
+
+- [ ] **Fluxo de mais de um sistema sai quebrado no draw.io.** No levantamento de `PedidosController.Cancelar` com a costura em `pagamentos`, as molduras dos sistemas ("pedidos" e "pagamentos") aparecem vazias e os passos ficam fora delas, abaixo das molduras. Acontece em 360 e em 1440 px. O fluxo de um sistema só (`EstornosController.Criar`) sai certo. Suspeita: o layout em camadas do ELK (Fase da notação de processo) posiciona os passos sem considerar o contêiner do sistema. Conferir também com desenho guardado na versão anterior (regra do `CLAUDE.md`).
+- [ ] **Arrastar um balão no draw.io em tela estreita esconde o desenho.** Em 540 px, soltar um balão abre o painel do passo; o editor encolhe e o desenho sai da área visível, e não volta ao recolher o painel nem ao fechar o passo. Esperado: o arraste não abre o painel (só o clique sem arrastar), ou o editor mantém o enquadramento quando o painel abre e fecha.
+- [ ] **Trocar a direção recarrega o editor inteiro.** O clique em "Horizontal" ou "Vertical" mostra por um instante o grafo de origem e depois "Abrindo o editor draw.io…" e "Carregando…", cerca de 1,5 s, e o desenho novo abre sem enquadrar (passos cortados na borda). Esperado: remontar o desenho dentro do editor já aberto, sem voltar ao grafo, e enquadrar o desenho inteiro ao terminar.
+
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 
 O Dependabot propôs o Roslyn 5.12 (`Microsoft.CodeAnalysis.CSharp.Workspaces` e `Workspaces.MSBuild`). Ele exige o MSBuild 18.7.1, e o MSBuild vem do SDK do .NET instalado na máquina de quem usa (MSBuildLocator): o SDK 10.0.1xx traz o MSBuild 18.0, o 10.0.2xx traz o 18.3, e só a faixa 10.0.3xx em diante atende. O dono decidiu ficar no Roslyn 5.9 por ora, e o Dependabot deixou de propor versão nova do Roslyn.
