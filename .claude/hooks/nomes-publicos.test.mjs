@@ -119,3 +119,28 @@ test('commitEmOutroRepositorio_naoEConferido', () => {
 test('outroComando_passaSemConferir', () => {
   assert.equal(rodar('git status'), null);
 });
+
+// HOOK-NOMES-012 (release 0.13.0): o `git add` no mesmo comando ainda não rodou quando o hook confere, e o stage vazio
+// deixava passar o nome que estava no arquivo alterado.
+test('addECommitNoMesmoComando_arquivoAlterado_recusa', () => {
+  writeFileSync(join(repo, 'a.md'), 'inicio\ncita o projeto-vizinho\n');
+  const motivo = rodar(`git -C "${repo}" add a.md && git -C "${repo}" commit -m "docs: texto"`);
+  git('checkout', '--', 'a.md');
+  assert.match(motivo, /a\.md: "projeto-vizinho"/);
+});
+
+// HOOK-NOMES-013: arquivo novo ainda fora do git, adicionado num laço no mesmo comando.
+test('addEmLacoECommit_arquivoNovo_recusa', () => {
+  writeFileSync(join(repo, 'novo.ts'), "const ref = 'Empresa Fictícia · Pedido.cs:15';\n");
+  const motivo = rodar(`for f in novo.ts; do git -C "${repo}" add "$f"; done && git -C "${repo}" commit -m "test: novo"`);
+  rmSync(join(repo, 'novo.ts'));
+  assert.match(motivo, /novo\.ts: "empresa fictícia"/);
+});
+
+// HOOK-NOMES-014: commit sem add no comando confere só o stage; o que ficou fora dele não entra.
+test('commitSemAdd_mudancaForaDoStage_naoEConferida', () => {
+  writeFileSync(join(repo, 'fora.md'), 'rascunho do projeto-vizinho\n');
+  const motivo = rodar('git commit -m "docs: texto comum"');
+  rmSync(join(repo, 'fora.md'));
+  assert.equal(motivo, null);
+});

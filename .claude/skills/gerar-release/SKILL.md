@@ -29,6 +29,12 @@ Build e testes não mostram quadro vazio, cartão desproporcional, texto cortado
 - **Ver cada tela no navegador**, com clique real (regra de testes do `CLAUDE.md`), em 1440 px e em 360 px, com a API local e um `RASTRO_HOME` temporário (nunca o `~/.rastro` do dono) e a loja fictícia ou outro repositório público:
   - em todos os estados que o diff toca: vazio, carregando, erro e preenchido; sem repositório cadastrado; com e sem IA ligada (sem IA, nenhum botão de IA morto); com e sem banco vivo; SQL Server e PostgreSQL; painel aberto e fechado; diálogo aberto;
   - nas três paletas, quando o diff mexe em cor ou tema (Papel, Carta náutica e Planta técnica).
+- **Como montar o ambiente (visto na 0.13.0):**
+  - a loja fictícia sai das fixtures de teste (`backend/tests/Rastro.Tests/Fixtures/NegocioPedidos` e afins), que são só `.cs`: copiar para uma pasta temporária com um `.csproj` (net10.0), uma `.slnx` que o referencie e um `git init` com um commit, e cadastrar pela API com a pasta absoluta;
+  - a API local sobe com `RASTRO_HOME` na pasta temporária (`dotnet run --project backend/src/Rastro.Api --urls http://127.0.0.1:5310`) e o `ng serve` na 4300 (o proxy padrão aponta para a 5310);
+  - 360 px: a extensão do Chrome não encolhe a janela; o print sai do Chrome sem tela com emulação de tela (`Emulation.setDeviceMetricsOverride`, 360 x 800), e o clique real fica nos 1440 px.
+- **Desenho guardado da versão anterior:** quando o diff mexe no `.drawio` gerado, abrir também um levantamento com posições guardadas antes da mudança. Na 0.13.0 o tamanho guardado de um balão esticou as formas novas.
+- **Janela própria:** quando o diff mexe no que a janela carrega ou guarda (página da tela, rotas, cabeçalhos de cache, armazenamento local), conferir no pacote gerado (`scripts/empacotar.ps1`), na janela do Rastro, e não só no navegador. O WebView2 guarda a página e os scripts no próprio perfil (`~/.rastro/janela`), e na 0.12.0 a janela seguia na tela antiga enquanto o Chrome mostrava a nova. A janela abre na tela do dono: combinar com ele antes de abrir.
 - **O que conferir, além de a tela funcionar:**
   - quadro vazio ou sem campo: cartão fechado sem seta que mostre que ele abre, grid que estica o cartão até a altura do vizinho;
   - tamanho desproporcional: cartões do mesmo tipo ou da mesma tela com larguras diferentes, um ocupando a largura toda enquanto os vizinhos ocupam metade, cartão alto com pouco conteúdo;

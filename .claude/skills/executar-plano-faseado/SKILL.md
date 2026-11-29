@@ -8,9 +8,11 @@ description: Executa um plano faseado em markdown do Rastro AI (`docs/arquitetur
 ## Regras do dono (não negociáveis)
 - **Uma fase por vez.** Antes da próxima, todos verdes:
   - Backend: `dotnet build backend/Rastro.slnx` (0 erros) e `dotnet test backend/Rastro.slnx` (0 falhas; Testcontainers quando houver banco);
-  - Frontend: `cd frontend && npm run build` (sem erros nem warnings novos) e `npm test -- --watch=false` quando houver specs.
+  - Frontend: `cd frontend && npm run build` (sem erros nem warnings novos) e `npm run test:ci` (com `rtk proxy` na frente quando o comando passa pelo `rtk`; nunca `npx ng test <argumentos>`, que o `rtk` reescreve sem os argumentos e deixa o Karma em modo de observação, sem terminar).
   Erro: corrigir até verde, entendendo a causa. Só então commit, push do branch e PR.
 - **UX:** fase com mudança grande no frontend (tela nova, ou 5+ elementos novos numa tela) termina com a skill **`levantamento-ux`** sobre as telas tocadas. Os achados de baixo e médio risco entram na própria fase; os de alto risco viram itens `[ ]` no plano e esperam aprovação. **No fim do plano, `levantamento-ux` completo.**
+- **360 px na própria fase:** botão, seletor ou grupo novo numa barra ou num cabeçalho se confere em 360 px antes do PR (print pelo Chrome sem tela com emulação de tela, como diz o `CLAUDE.md`), mesmo quando a fase não é "mudança grande". Na 0.13.0, um seletor de dois botões fez a barra do draw.io virar uma coluna em tela estreita, e só o passo de UX da release viu.
+- **Desenho gerado do draw.io:** mudança na forma, no tamanho ou no estilo do `.drawio` gerado se confere também com um desenho guardado na versão anterior (posições e anotações gravadas por quem já usa).
 - **IA plugável (ADR-001):** nenhuma fase coloca código de IA em `Rastro.Core` ou `Rastro.Extractor`. O teste de arquitetura precisa continuar verde.
 - **Commit:** `tipo(escopo): descrição` em pt-BR com acentuação, corpo com o que mudou e a linha `Testes: ...` com números reais; **sem** `Co-Authored-By` nem assinatura de IA. Push do branch da fase e PR para a `main` (protegida no GitHub, merge squash), nunca `--force`. Antes do PR, `node scripts/verificar-publico.mjs` sem nenhuma ocorrência (o repositório é público). Adicionar só os arquivos da fase (conferir `git status`).
 - **Status no mesmo commit:** o próprio plano é o registro (fase `[x]`, o que foi feito, sub-itens descobertos como `[ ]`).
