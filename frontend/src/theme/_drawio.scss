@@ -9,10 +9,14 @@ app-drawio-view {
   overflow: hidden;
 }
 
+// Em tela estreita (360 px) a barra de desenhos, o seletor de direção e o "Reorganizar" não cabem numa linha: o que
+// não cabe desce, e a barra de desenhos não encolhe (encolhida, ela virava uma coluna de botões e espremia o editor).
 .drawio-bar {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  row-gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
@@ -30,6 +34,10 @@ app-drawio-view {
 
 .drawio-bar .btn-small {
   margin-left: var(--space-3);
+}
+
+.drawio-bar app-drawing-switcher {
+  flex: none;
 }
 
 // Direção do grafo no draw.io: os dois botões juntos, como um par (o pressionado é o que vale).

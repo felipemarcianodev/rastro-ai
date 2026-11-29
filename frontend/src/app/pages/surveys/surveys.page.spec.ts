@@ -1011,6 +1011,22 @@ describe('SurveysPage, escolha para o quadro (Fase 60)', () => {
       http.match(() => true).forEach((request) => request.flush([]));
     });
 
+    // WEB-LIST-DEL-004 (passo de UX da release 0.13.0): o botão que abriu o diálogo sai com a linha, e o foco caía no body.
+    it('depoisDeExcluir_oFocoVaiParaOTituloDaPagina', async () => {
+      const { fixture, el, http } = openList();
+
+      deleteButton(el, 'B.Falhou')!.click();
+      fixture.detectChanges();
+      el.querySelector<HTMLButtonElement>('[role="alertdialog"] .btn-danger')!.click();
+      fixture.detectChanges();
+      http.expectOne((r) => r.method === 'DELETE' && r.url === '/api/surveys/2').flush(null);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(document.activeElement).toBe(el.querySelector('#list-title'));
+      http.match(() => true).forEach((request) => request.flush([]));
+    });
+
     // WEB-LIST-DEL-003
     it('cancelar_naoChamaAApi_eErroDaApi_deixaALinhaEAvisa', () => {
       const { fixture, el, http } = openList();

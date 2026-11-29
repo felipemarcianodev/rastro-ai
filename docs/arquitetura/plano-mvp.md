@@ -1555,6 +1555,9 @@ No draw.io os balões do grafo saíam grandes demais: herdavam a largura da tela
 - [x] Tamanho próprio do draw.io (`drawioNodeSize`): o texto quebra em linhas, a largura mira cerca de 160 px de texto (de 100 a 280 px) e a altura cresce com as linhas, contando a linha da referência do código. O balão nunca fica mais estreito que a palavra mais longa, porque o draw.io só quebra no espaço. O grafo é disposto de novo com esses tamanhos, para os balões ficarem juntos; as posições arrastadas na tela não vão para o draw.io, que guarda as dele.
 - [x] Seletor "Vertical / Horizontal" na barra do draw.io, só quando a origem é o grafo, com vertical por padrão e a escolha lembrada no navegador. A troca remonta o desenho (o grafo volta à tela por um instante, porque é ele que gera o XML); com posições ou anotações guardadas, pede confirmação e as apaga antes, como o "Reorganizar".
 - [x] Testes `WEB-DRIO-044` a `050`.
+- [x] Passo de UX da release 0.13.0 (tela inicial e tela do levantamento, em 1440 e 360 px, com a loja fictícia e um `RASTRO_HOME` temporário). Achou dois defeitos, corrigidos antes da versão:
+  - em 360 px a barra do draw.io não cabia numa linha: a barra de desenhos encolhia até virar uma coluna de botões, o "Reorganizar" saía cortado e o editor sobrava como uma tira no pé da tela. A barra passa a quebrar de linha, e a barra de desenhos não encolhe (`WEB-DRIO-051`);
+  - depois de excluir um levantamento pela lista, o foco caía no `body`, porque o botão que abriu o diálogo sai com a linha. Ele passa a ir para o título da página (`WEB-LIST-DEL-004`).
 
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 

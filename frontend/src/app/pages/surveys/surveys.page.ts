@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LanguageService } from '../../core/i18n/i18n';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -115,6 +115,7 @@ export class SurveysPage implements OnInit {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private readonly editor = inject(EditorLinks);
   private readonly lastRepository = inject(LastRepositoryService);
   private pollTimer?: ReturnType<typeof setTimeout>;
@@ -348,6 +349,8 @@ export class SurveysPage implements OnInit {
         this.surveys.update((list) => (list ?? []).filter((s) => s.id !== survey.id));
         this.picked.update((list) => list.filter((id) => id !== survey.id));
         this.showDeleted(survey.entryPoint);
+        // O botão que abriu o diálogo saiu com a linha: sem isto o foco caía no body. Vai para o título da página.
+        afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('#list-title')?.focus({ preventScroll: true }), { injector: this.injector });
       },
       error: (error) => {
         this.deleting.set(false);
