@@ -1574,7 +1574,7 @@ A entrega da 0.13.0 mostrou cinco pontos em que a governança não alcançou a I
 
 - [x] O hook de nomes públicos não via o commit com `git add` no mesmo comando: o stage ainda está vazio quando ele roda, e o nome de um repositório do dono entrou num commit (só o `gh pr create` barrou). Ele passa a conferir também a árvore e os arquivos novos nesse caso (`HOOK-NOMES-012` a `014`).
 - [x] Testes do frontend só por `npm run test:ci`: o `rtk` reescreveu `npx ng test --watch=false` sem os argumentos e o Karma não terminou. A skill `executar-plano-faseado` mandava justamente esse comando.
-- [x] Conferir na janela própria, e não só no navegador, o que mexe no que a janela carrega ou guarda, e onde fica o perfil do WebView2 para diagnóstico (`CLAUDE.md` e skill `gerar-release`).
+- [x] Conferir na janela própria, e não só no navegador, o que mexe no que a janela carrega ou guarda, e registrar onde fica o perfil do WebView2 para diagnóstico (`CLAUDE.md` e skill `gerar-release`).
 - [x] Barra ou cabeçalho que ganha controle se confere em 360 px na própria fase, com o caminho do print por emulação de tela (`CLAUDE.md` e skill `executar-plano-faseado`).
 - [x] Mudança no `.drawio` gerado se confere com um desenho guardado na versão anterior (`CLAUDE.md` e as duas skills), e o passo de UX da release ganha o roteiro de montagem da loja fictícia.
 
