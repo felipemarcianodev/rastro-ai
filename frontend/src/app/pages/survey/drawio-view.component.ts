@@ -4,6 +4,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { RastroApi } from '../../core/rastro-api.service';
 import { DrawioBaseline, readDrawioChanges } from '../../core/graph/drawio-merge';
 import { snapToGrid } from '../../core/graph/business-layout';
+import { DRAWIO_PROCESS_LABEL_WIDTH } from '../../core/graph/drawio';
 import { DrawioSource, StepPosition } from '../../core/models';
 import { LanguageService } from '../../core/i18n/i18n';
 import { UiLanguage } from '../../core/i18n/language';
@@ -43,6 +44,41 @@ export const DRAWIO_EVENT = {
   RastroSelect: 'rastro-select',
 } as const;
 export const DRAWIO_ACTION_LOAD = 'load';
+export const DRAWIO_ACTION_LAYOUT = 'layout';
+// O draw.io responde ao layout com este evento; os autosaves logo depois ainda são do layout, não da pessoa.
+export const DRAWIO_EVENT_LAYOUT = 'layout';
+export const DRAWIO_LAYOUT_SETTLE_MS = 400;
+// Se o draw.io não responder ao layout (ELK fora do ar), a espera acaba e o desenho segue como veio.
+export const DRAWIO_LAYOUT_TIMEOUT_MS = 5000;
+
+// Layout em camadas do ELK, que vem no draw.io (pedido do dono em 2026-11-28): fluxograma de processo, com as
+// ligações em ângulo reto, sem curva, e centradas nas formas. Os balões não mudam de tamanho.
+export function drawioLayoutSpec(axis: DrawioAxis): Record<string, unknown>[] {
+  return [
+    {
+      layout: 'elkLayered',
+      config: {
+        'elk.direction': axis === DrawioAxis.Vertical ? 'DOWN' : 'RIGHT',
+        'elk.edgeRouting': 'ORTHOGONAL',
+        'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+        'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
+        'elk.layered.nodePlacement.favorStraightEdges': true,
+        'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+        // O texto do gateway e do evento fica fora da forma, do lado livre (drawio.ts): na vertical, ao lado, então o
+        // espaço entre colunas cabe a largura dele; na horizontal, em cima e embaixo, então cresce o espaço entre linhas.
+        // Contar o texto no ELK (includeVertexLabels) trocava as ligações em ângulo reto por diagonais.
+        'elk.spacing.nodeNode': axis === DrawioAxis.Vertical ? DRAWIO_PROCESS_LABEL_WIDTH + 70 : 100,
+        'elk.layered.spacing.nodeNodeBetweenLayers': axis === DrawioAxis.Vertical ? 50 : 70,
+        'elk.layered.spacing.edgeNodeBetweenLayers': 20,
+        includeEdgeLabels: false,
+        includeVertexLabels: false,
+        portSpread: false,
+        resizeNodes: false,
+        corners: 'square',
+      },
+    },
+  ];
+}
 
 // Quanto esperar o editor responder antes de avisar (a primeira abertura carrega o editor inteiro).
 export const DRAWIO_LOAD_TIMEOUT_MS = 20000;
@@ -145,6 +181,12 @@ export class DrawioViewComponent {
   protected readonly axisGlyph = DRAWIO_AXIS_GLYPH;
   protected readonly pendingAxis = signal<DrawioAxis | null>(null);
   private savedHere = false;
+  // O desenho gerado abre e passa pelo layout em camadas (uma vez por desenho carregado do código). O que o layout
+  // devolve vira o desenho gerado (laidOut), sem gravar como ajuste da pessoa.
+  readonly laidOut = output<string>();
+  private layoutNext = true;
+  private awaitingLayout = false;
+  private layoutTimer?: ReturnType<typeof setTimeout>;
 
   protected readonly LayoutDirection = LayoutDirection;
   protected readonly State = DrawioState;
@@ -186,6 +228,7 @@ export class DrawioViewComponent {
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.timer);
+      clearTimeout(this.layoutTimer);
       clearTimeout(this.savedTimer);
       // O que o último autosave deixou pendente é gravado antes de a tela sair.
       if (this.pendingXml) this.flush();
@@ -232,8 +275,19 @@ export class DrawioViewComponent {
       case DRAWIO_EVENT.Load:
         clearTimeout(this.timer);
         this.state.set(DrawioState.Ready);
+        this.layoutIfGenerated();
+        break;
+      case DRAWIO_EVENT_LAYOUT:
+        // Os autosaves que chegam logo depois ainda são do layout.
+        if (this.awaitingLayout) this.endLayoutIn(DRAWIO_LAYOUT_SETTLE_MS);
         break;
       case DRAWIO_EVENT.Autosave:
+        if (typeof message['xml'] === 'string' && this.awaitingLayout) {
+          this.current = message['xml'];
+          this.savedSignature = signatureOf(readDrawioChanges(message['xml']));
+          this.laidOut.emit(message['xml']);
+          break;
+        }
         if (typeof message['xml'] === 'string') {
           this.current = message['xml'];
           this.changed.emit(message['xml']);
@@ -262,10 +316,27 @@ export class DrawioViewComponent {
     this.frame().nativeElement.contentWindow?.postMessage(JSON.stringify(message), window.location.origin);
   }
 
-  // Carrega um XML novo no editor, mesmo igual ao anterior (o Reorganizar volta ao desenho gerado).
+  // Carrega um XML novo no editor, mesmo igual ao anterior (o Reorganizar volta ao desenho gerado, que passa pelo
+  // layout de novo).
   reload(xml: string): void {
     this.current = xml;
+    this.layoutNext = true;
     this.sendLoad(xml);
+  }
+
+  // Só o desenho do grafo (com direção) e sem nada guardado: o guardado tem as posições da pessoa, que valem.
+  private layoutIfGenerated(): void {
+    const axis = this.axis();
+    if (!this.layoutNext || axis === null || this.hadSaved() || this.savedHere) return;
+    this.layoutNext = false;
+    this.awaitingLayout = true;
+    this.endLayoutIn(DRAWIO_LAYOUT_TIMEOUT_MS);
+    this.post({ action: DRAWIO_ACTION_LAYOUT, layouts: drawioLayoutSpec(axis) });
+  }
+
+  private endLayoutIn(ms: number): void {
+    clearTimeout(this.layoutTimer);
+    this.layoutTimer = setTimeout(() => (this.awaitingLayout = false), ms);
   }
 
   private sendLoad(xml: string): void {

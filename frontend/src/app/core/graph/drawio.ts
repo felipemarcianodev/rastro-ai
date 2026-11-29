@@ -133,6 +133,41 @@ export interface DrawioGraphExtras {
   direction?: LayoutDirection;
   // Link de cada balão para o código no host (Fase 56).
   linkOf?: HostLinkOf;
+  // Notação de processo (o draw.io dentro do Rastro): eventos e gateway como no BPMN, ligações sem porta fixa.
+  process?: boolean;
+}
+
+// Notação de processo (pedido do dono em 2026-11-28, "regras de processo, igual no Bizagi"): a entrada é o evento
+// de início, a condição é o gateway em losango com a pergunta fora dele, o "return" é o evento de fim e o "throw", o
+// fim com erro; o resto segue como tarefa. O texto de evento e de gateway fica fora da forma, com largura própria.
+// As ligações não fixam porta: o layout em camadas do draw.io as centra e as roteia em ângulo reto, sem curva.
+// O texto fica do lado que o layout deixa livre: na vertical, a pergunta à esquerda do losango e o fim à direita do
+// círculo; na horizontal, a pergunta em cima e o fim embaixo. O espaço entre as formas (drawioLayoutSpec) cabe o texto.
+export const DRAWIO_PROCESS_LABEL_WIDTH = 150;
+const LABEL_LEFT = `labelPosition=left;verticalLabelPosition=middle;align=right;verticalAlign=middle;spacingRight=6;labelWidth=${DRAWIO_PROCESS_LABEL_WIDTH};`;
+const LABEL_RIGHT = `labelPosition=right;verticalLabelPosition=middle;align=left;verticalAlign=middle;spacingLeft=6;labelWidth=${DRAWIO_PROCESS_LABEL_WIDTH};`;
+const LABEL_ABOVE = `labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;spacingBottom=2;labelWidth=${DRAWIO_PROCESS_LABEL_WIDTH};`;
+const LABEL_BELOW = `labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;spacingTop=2;labelWidth=${DRAWIO_PROCESS_LABEL_WIDTH};`;
+const EVENT = 'ellipse;aspect=fixed;html=1;whiteSpace=wrap;fontSize=11;';
+const GATEWAY = 'rhombus;aspect=fixed;html=1;whiteSpace=wrap;fontSize=11;fillColor=#fff2cc;strokeColor=#d6b656;';
+const START = 'fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;fontStyle=1;';
+const END = 'fillColor=#ffffff;strokeColor=#333333;strokeWidth=4;';
+const ERROR_END = 'fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=4;';
+export const DRAWIO_PROCESS_EDGE = 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;endSize=6;strokeColor=#555555;fontSize=10;labelBackgroundColor=#ffffff;';
+
+function processNodeStyle(vertical: boolean): Record<NodeKind, string> {
+  const question = vertical ? LABEL_LEFT : LABEL_ABOVE;
+  // O evento de fim encerra o caminho: embaixo dele fica livre nas duas direções. O de início fica ao lado na vertical,
+  // porque embaixo dele desce o fluxo.
+  const ending = LABEL_BELOW;
+  const starting = vertical ? LABEL_RIGHT : LABEL_BELOW;
+  return {
+    ...NODE_STYLE,
+    [NodeKind.Entry]: EVENT + START + starting,
+    [NodeKind.Decision]: GATEWAY + question,
+    [NodeKind.Return]: EVENT + END + ending,
+    [NodeKind.Throw]: EVENT + ERROR_END + ending,
+  };
 }
 
 // O grafo como está na tela: uma caixa por passo desenhado (o passo repetido, ↻, tem a sua), as
@@ -153,6 +188,7 @@ export function graphToDrawio(
     ...[...repeats.values()].filter((r) => boxes.has(r.id) && byId.has(r.of)).map((r) => ({ id: r.id, node: byId.get(r.of)!, repeat: true })),
   ];
   const index = new Map(shown.map((item, i) => [item.id, i]));
+  const processStyle = processNodeStyle(!across);
   const vertices = shown.map(({ id, node, repeat }): DrawioVertex => {
     const box = boxes.get(id)!;
     return {
@@ -162,7 +198,7 @@ export function graphToDrawio(
       reference: codeReference(node.system ?? repository, node.location),
       tooltip: tooltipOf(node.symbol, node.location),
       link: extras.linkOf?.(node.system ?? repository, node.location) ?? null,
-      style: repeat ? DRAWIO_STYLE.exit : NODE_STYLE[node.kind],
+      style: repeat ? DRAWIO_STYLE.exit : (extras.process ? processStyle : NODE_STYLE)[node.kind],
       x: box.x,
       y: box.y,
       width: box.width,
@@ -175,6 +211,7 @@ export function graphToDrawio(
     if (source === undefined || target === undefined || source === target) return [];
     const edge = graph.edges[route.index];
     const label = httpLabel(edge) ?? (edge.label ? plainBranch(edge.label) : null);
+    if (extras.process) return [{ source, target, label, style: DRAWIO_PROCESS_EDGE + CONFIDENCE_STYLE[edge.confidence] }];
     const ports = portStyle(route.shape, across, vertices[source], vertices[target]);
     return [{ source, target, label, style: DRAWIO_STYLE.edge + CONFIDENCE_STYLE[edge.confidence] + ports }];
   });

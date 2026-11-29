@@ -232,3 +232,41 @@ describe('drawio', () => {
     expect(codeReference('x', null)).toBeNull();
   });
 });
+
+// Notação de processo do draw.io dentro do Rastro (pedido do dono em 2026-11-28, "igual no Bizagi").
+describe('drawio: notação de processo', () => {
+  const styleOf = (doc: Document, rastroId: string) => doc.querySelector(`[rastroId="${rastroId}"] > mxCell`)!.getAttribute('style')!;
+
+  // WEB-DRIO-052
+  it('entradaCondicaoEFimComErro_viramEventoGatewayEFimVermelho_eATarefaContinua', () => {
+    const doc = parse(graphToDrawio(graph, boxes, 'api-pedidos', 'x', { process: true, direction: LayoutDirection.Timeline }));
+
+    expect(styleOf(doc, 'a')).toContain('ellipse;');
+    expect(styleOf(doc, 'b')).toContain('rhombus;');
+    expect(styleOf(doc, 'd')).toContain('ellipse;');
+    expect(styleOf(doc, 'd')).toContain('fillColor=#f8cecc');
+    expect(styleOf(doc, 'c')).toBe(DRAWIO_STYLE.step);
+  });
+
+  // WEB-DRIO-053
+  it('pergunta_ficaAEsquerdaNaVertical_eEmCimaNaHorizontal', () => {
+    const vertical = parse(graphToDrawio(graph, boxes, 'api-pedidos', 'x', { process: true, direction: LayoutDirection.Timeline }));
+    const horizontal = parse(graphToDrawio(graph, boxes, 'api-pedidos', 'x', { process: true, direction: LayoutDirection.Horizontal }));
+
+    expect(styleOf(vertical, 'b')).toContain('labelPosition=left;');
+    expect(styleOf(horizontal, 'b')).toContain('verticalLabelPosition=top;');
+  });
+
+  // WEB-DRIO-054
+  it('ligacoes_semPortaFixa_emAnguloReto_eSemCanto', () => {
+    const doc = parse(graphToDrawio(graph, boxes, 'api-pedidos', 'x', { process: true, direction: LayoutDirection.Timeline }));
+    const styles = Array.from(doc.querySelectorAll('mxCell[edge="1"]')).map((e) => e.getAttribute('style')!);
+
+    expect(styles.length).toBe(graph.edges.length);
+    for (const style of styles) {
+      expect(style).toContain('edgeStyle=orthogonalEdgeStyle;rounded=0;');
+      expect(style).not.toContain('exitX');
+      expect(style).not.toContain('entryX');
+    }
+  });
+});

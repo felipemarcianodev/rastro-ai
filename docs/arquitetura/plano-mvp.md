@@ -1559,6 +1559,14 @@ No draw.io os balões do grafo saíam grandes demais: herdavam a largura da tela
   - em 360 px a barra do draw.io não cabia numa linha: a barra de desenhos encolhia até virar uma coluna de botões, o "Reorganizar" saía cortado e o editor sobrava como uma tira no pé da tela. A barra passa a quebrar de linha, e a barra de desenhos não encolhe (`WEB-DRIO-051`);
   - depois de excluir um levantamento pela lista, o foco caía no `body`, porque o botão que abriu o diálogo sai com a linha. Ele passa a ir para o título da página (`WEB-LIST-DEL-004`).
 
+## Draw.io em notação de processo, com layout em camadas `[x]` (pedido do dono em 2026-11-28)
+
+Antes da release 0.13.0, o dono pediu que o desenho no draw.io tivesse a organização de um fluxograma profissional: linhas retas, sem curva e centradas nas formas, e as regras de processo do Bizagi (BPMN). O draw.io herdava a disposição da linha do tempo da tela (o passo seguinte do método na mesma coluna e os galhos ao lado), que no draw.io deixava galhos longe do passo de origem e ligações com volta longa.
+
+- [x] Notação de processo no draw.io dentro do Rastro: a entrada é o evento de início, a condição é o gateway em losango com a pergunta fora dele, o `return` é o evento de fim e o `throw`, o fim com erro; o resto segue como tarefa. O texto fica do lado livre: na vertical, a pergunta à esquerda do losango; na horizontal, em cima; o fim, embaixo do círculo. O arquivo baixado pelo "Baixar para o draw.io" segue com os balões compactos.
+- [x] Layout em camadas do ELK, que vem no draw.io e roda sem rede: ao abrir o desenho gerado sem nada guardado, o Rastro pede o layout na direção escolhida, com as ligações em ângulo reto, sem porta fixa (centradas) e sem canto arredondado. O resultado vira o desenho gerado (o "Reorganizar" volta a ele) e não é gravado como ajuste da pessoa; o desenho com posições guardadas abre como foi guardado. Contar o texto fora das formas no layout do ELK trocava as ligações por diagonais, por isso o espaço entre as formas é que cabe o texto.
+- [x] Testes `WEB-DRIO-052` a `057`.
+
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 
 O Dependabot propôs o Roslyn 5.12 (`Microsoft.CodeAnalysis.CSharp.Workspaces` e `Workspaces.MSBuild`). Ele exige o MSBuild 18.7.1, e o MSBuild vem do SDK do .NET instalado na máquina de quem usa (MSBuildLocator): o SDK 10.0.1xx traz o MSBuild 18.0, o 10.0.2xx traz o 18.3, e só a faixa 10.0.3xx em diante atende. O dono decidiu ficar no Roslyn 5.9 por ora, e o Dependabot deixou de propor versão nova do Roslyn.

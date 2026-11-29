@@ -626,8 +626,16 @@ export class SurveyPage {
     this.applyDirection(back === LayoutDirection.Drawio ? LayoutDirection.Horizontal : back);
   }
 
+  // O layout em camadas do draw.io organizou o desenho gerado: ele passa a ser o gerado (o Reorganizar volta a ele), e na
+  // edição é o ponto de partida do que se compara.
+  protected onDrawioLaidOut(xml: string): void {
+    this.drawioGenerated = xml;
+    if (this.editing()) this.drawioSeen = xml;
+  }
+
   // Reorganizar: o guardado já foi apagado, e o editor volta ao desenho gerado do código.
   protected onDrawioReorganized(): void {
+    this.drawioHadSaved.set(false);
     const xml = this.drawioGenerated;
     this.drawioBaseline.set(drawioBaseline(xml, xml, this.drawioShiftOf));
     this.drawioFrame()?.reload(xml);

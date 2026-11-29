@@ -33,6 +33,7 @@ import {
   DRAWIO_AXIS_DIRECTION,
   DrawioAxis,
   drawioNodeSize,
+  drawioProcessSize,
   isOutsideCanvas,
 } from '../../core/graph/layout';
 import { FOLD_ACTION, FOLD_GLYPH, FoldState, foldStates } from '../../core/graph/branches';
@@ -905,12 +906,14 @@ export class FlowCanvasComponent {
   exportDrawio(name: string, linkOf?: HostLinkOf, axis?: DrawioAxis): string | null {
     if (this.placed().length === 0) return null;
     const repository = this.repository() ?? '';
-    const sizeOf = (node: FlowNode) => drawioNodeSize(node, codeReference(node.system ?? repository, node.location));
+    // Dentro do Rastro (com a direção escolhida), a notação de processo; no arquivo baixado, os balões compactos.
+    const process = axis !== undefined;
+    const sizeOf = (node: FlowNode) => (process ? drawioProcessSize : drawioNodeSize)(node, codeReference(node.system ?? repository, node.location));
     const flowAxis = axis === undefined ? this.axis() : axis === DrawioAxis.Vertical ? FlowAxis.Down : FlowAxis.Right;
     const direction = axis === undefined ? this.direction() : DRAWIO_AXIS_DIRECTION[axis];
     const drawing = flowDrawing(this.drawn(), flowAxis, () => 0, this.systems(), sizeOf);
     if (drawing.boxes.size === 0) return null;
-    return graphToDrawio(this.display(), drawing.boxes, repository, name, { repeats: drawing.repeats, direction, linkOf });
+    return graphToDrawio(this.display(), drawing.boxes, repository, name, { repeats: drawing.repeats, direction, linkOf, process });
   }
 
   centerAfterLayout(id: string): void {

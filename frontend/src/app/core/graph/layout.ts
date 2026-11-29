@@ -227,6 +227,24 @@ export function drawioNodeSize(node: FlowNode, reference: string | null = null):
   return { width, height: Math.max(DRAWIO_MIN_HEIGHT, height) };
 }
 
+// Notação de processo do draw.io (pedido do dono em 2026-11-28): evento e gateway têm tamanho fixo, com o texto fora
+// da forma (o estilo em drawio.ts); a tarefa segue o tamanho compacto do draw.io.
+export const DRAWIO_EVENT_SIZE = 36;
+export const DRAWIO_GATEWAY_SIZE = 44;
+
+export function drawioProcessSize(node: FlowNode, reference: string | null = null): { width: number; height: number } {
+  switch (node.kind) {
+    case NodeKind.Entry:
+    case NodeKind.Return:
+    case NodeKind.Throw:
+      return { width: DRAWIO_EVENT_SIZE, height: DRAWIO_EVENT_SIZE };
+    case NodeKind.Decision:
+      return { width: DRAWIO_GATEWAY_SIZE, height: DRAWIO_GATEWAY_SIZE };
+    default:
+      return drawioNodeSize(node, reference);
+  }
+}
+
 function baseSize(node: FlowNode): { width: number; height: number } {
   switch (node.kind) {
     case NodeKind.Entry:

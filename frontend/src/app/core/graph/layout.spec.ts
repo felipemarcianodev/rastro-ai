@@ -1,5 +1,5 @@
 import { NodeKind } from '../models';
-import { DRAWIO_MAX_WIDTH, DRAWIO_MIN_WIDTH, DrawioAxis, MAX_NODE_WIDTH, drawioNodeSize, nodeSize, readDrawioAxis, saveDrawioAxis } from './layout';
+import { DRAWIO_EVENT_SIZE, DRAWIO_GATEWAY_SIZE, DRAWIO_MAX_WIDTH, DRAWIO_MIN_WIDTH, DrawioAxis, MAX_NODE_WIDTH, drawioNodeSize, drawioProcessSize, nodeSize, readDrawioAxis, saveDrawioAxis } from './layout';
 
 // Balões do draw.io (pedido do dono em 2026-11-28): bem mais estreitos que os da tela, com o texto em várias linhas.
 describe('drawioNodeSize', () => {
@@ -32,6 +32,18 @@ describe('drawioNodeSize', () => {
 
     expect(withRef.height).toBeGreaterThan(plain.height);
     expect(withRef.width).toBeLessThan(160);
+  });
+});
+
+describe('drawioProcessSize', () => {
+  // WEB-DRIO-055
+  it('eventoEGateway_temTamanhoFixo_eATarefaSegueOCompacto', () => {
+    const method = { id: 'm', kind: NodeKind.Method, label: 'Search' };
+
+    expect(drawioProcessSize({ id: 'e', kind: NodeKind.Entry, label: 'Uma entrada de nome comprido' })).toEqual({ width: DRAWIO_EVENT_SIZE, height: DRAWIO_EVENT_SIZE });
+    expect(drawioProcessSize({ id: 'r', kind: NodeKind.Return, label: 'Encerra e devolve Ok()' })).toEqual({ width: DRAWIO_EVENT_SIZE, height: DRAWIO_EVENT_SIZE });
+    expect(drawioProcessSize({ id: 'd', kind: NodeKind.Decision, label: 'Se string.IsNullOrWhiteSpace(query)' })).toEqual({ width: DRAWIO_GATEWAY_SIZE, height: DRAWIO_GATEWAY_SIZE });
+    expect(drawioProcessSize(method)).toEqual(drawioNodeSize(method));
   });
 });
 

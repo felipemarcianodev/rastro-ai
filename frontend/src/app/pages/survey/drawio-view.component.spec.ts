@@ -1,11 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
-import { TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { TestBed, fakeAsync, flush, tick } from '@angular/core/testing';
 import { DrawioBaseline } from '../../core/graph/drawio-merge';
 import { DrawioAxis, LayoutDirection } from '../../core/graph/layout';
 import { DrawioSource } from '../../core/models';
-import { DRAWIO_ACTION_LOAD, DRAWIO_LOAD_TIMEOUT_MS, DRAWIO_PATH, DRAWIO_SAVE_DEBOUNCE_MS, DRAWIO_SAVED_MS, DrawioViewComponent } from './drawio-view.component';
+import { DRAWIO_ACTION_LAYOUT, DRAWIO_ACTION_LOAD, DRAWIO_LOAD_TIMEOUT_MS, DRAWIO_PATH, DRAWIO_SAVE_DEBOUNCE_MS, DRAWIO_SAVED_MS, DrawioViewComponent } from './drawio-view.component';
 
 @Component({
   imports: [DrawioViewComponent],
@@ -386,14 +386,75 @@ describe('DrawioViewComponent (Fase 64)', () => {
 // Direção do grafo no draw.io, escolhida na barra dele (pedido do dono em 2026-11-28).
 @Component({
   imports: [DrawioViewComponent],
-  template: `<app-drawio-view [xml]="'<mxfile>um</mxfile>'" [surveyId]="surveyId()" [axis]="axis()" [hadSaved]="hadSaved()" (axisChange)="chosen.push($event)" />`,
+  template: `<app-drawio-view [xml]="'<mxfile>um</mxfile>'" [surveyId]="surveyId()" [axis]="axis()" [hadSaved]="hadSaved()" (axisChange)="chosen.push($event)" (laidOut)="laid.push($event)" (changed)="changes.push($event)" />`,
 })
 class AxisHostComponent {
   readonly surveyId = signal<string | null>('s1');
   readonly axis = signal<DrawioAxis | null>(DrawioAxis.Vertical);
   readonly hadSaved = signal(false);
   readonly chosen: DrawioAxis[] = [];
+  readonly laid: string[] = [];
+  readonly changes: string[] = [];
 }
+
+// Layout em camadas ao abrir o desenho gerado (pedido do dono em 2026-11-28): o draw.io organiza, e o resultado vira o
+// desenho gerado, sem gravar como ajuste da pessoa.
+describe('DrawioViewComponent: layout de processo ao abrir', () => {
+  function setupLayout(init: (host: AxisHostComponent) => void = () => undefined) {
+    TestBed.configureTestingModule({ imports: [AxisHostComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(AxisHostComponent);
+    init(fixture.componentInstance);
+    fixture.detectChanges();
+    const iframe = (fixture.nativeElement as HTMLElement).querySelector('iframe')!;
+    const view = fixture.debugElement.children[0].componentInstance as DrawioViewComponent & { post: (message: Record<string, unknown>) => void };
+    const posted: Record<string, unknown>[] = [];
+    spyOn(view, 'post').and.callFake((message) => void posted.push(message));
+    const send = (data: unknown) => {
+      window.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data), origin: window.location.origin, source: iframe.contentWindow }));
+      fixture.detectChanges();
+    };
+    return { fixture, host: fixture.componentInstance, posted, send, http: TestBed.inject(HttpTestingController) };
+  }
+
+  // WEB-DRIO-056
+  it('desenhoGerado_pedeOLayoutNaDirecao_eOResultadoViraOGeradoSemGravar', fakeAsync(() => {
+    const { host, posted, send, http } = setupLayout((h) => h.axis.set(DrawioAxis.Horizontal));
+
+    send({ event: 'init' });
+    send({ event: 'load' });
+    const layout = posted.find((m) => m['action'] === DRAWIO_ACTION_LAYOUT)!;
+    expect((layout['layouts'] as { config: Record<string, unknown> }[])[0].config['elk.direction']).toBe('RIGHT');
+
+    send({ event: 'autosave', xml: drawing() });
+    send({ event: 'layout' });
+    tick(DRAWIO_SAVE_DEBOUNCE_MS + 500);
+
+    expect(host.laid.length).toBe(1);
+    expect(host.changes).toEqual([]);
+    http.expectNone((r) => r.method === 'PUT');
+
+    // Depois do layout, a mudança da pessoa volta a ser gravada.
+    send({ event: 'autosave', xml: drawing({ b1: { x: 300, y: 40 } }) });
+    tick(DRAWIO_SAVE_DEBOUNCE_MS);
+    expect(host.changes.length).toBe(1);
+    http.expectOne((r) => r.method === 'PUT' && r.url === '/api/surveys/s1/drawio/0').flush(null);
+    flush();
+  }));
+
+  // WEB-DRIO-057
+  it('comAjusteGuardado_ouSemDirecao_naoPedeLayout', () => {
+    const saved = setupLayout((h) => h.hadSaved.set(true));
+    saved.send({ event: 'init' });
+    saved.send({ event: 'load' });
+    expect(saved.posted.some((m) => m['action'] === DRAWIO_ACTION_LAYOUT)).toBeFalse();
+    TestBed.resetTestingModule();
+
+    const map = setupLayout((h) => h.axis.set(null));
+    map.send({ event: 'init' });
+    map.send({ event: 'load' });
+    expect(map.posted.some((m) => m['action'] === DRAWIO_ACTION_LAYOUT)).toBeFalse();
+  });
+});
 
 describe('DrawioViewComponent: direção do desenho', () => {
   function setupAxis(init: (host: AxisHostComponent) => void = () => undefined) {
