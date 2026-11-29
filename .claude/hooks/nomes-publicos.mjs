@@ -2,7 +2,8 @@
 // nenhum commit leva coautor nem identidade de fora.
 //
 // PreToolUse de Bash/PowerShell e da criação de PR pelo MCP. Olha `git commit` e `gh pr create`
-// neste repositório: a mensagem, o título e o corpo, e as linhas adicionadas. Recusa o comando se
+// neste repositório: a mensagem, o título e o corpo, e as linhas adicionadas (no commit, as do stage e, se o mesmo
+// comando faz `git add`, também as da árvore e os arquivos novos). Recusa o comando se
 // achar um nome proibido, uma linha Co-authored-by ou um e-mail do git que não seja o noreply.
 //
 // De onde vêm os nomes, sempre de fora do repositório, porque citá-los aqui já os exporia:
@@ -14,7 +15,7 @@
 // Nunca trava o trabalho por defeito próprio: erro interno libera o comando e avisa no stderr.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
@@ -123,6 +124,27 @@ function conferirLinhas(diff, nomes, motivos) {
   }
 }
 
+// Arquivo novo grande demais para ler (artefato, binário): fica para o verificador público.
+const MAXIMO_ARQUIVO_NOVO = 2 * 1024 * 1024;
+
+// `git add` e `git commit` no mesmo comando: quando o hook roda, o add ainda não aconteceu e o stage não mostra o que
+// vai entrar (assim um nome passou no commit da release 0.13.0 e só o gh pr create barrou). Confere também o que mudou
+// na árvore desde o último commit e os arquivos novos ainda fora do git, que são o que o add do comando pode levar.
+function conferirArvore(pasta, nomes, motivos) {
+  conferirLinhas(git(pasta, ['diff', 'HEAD', '-U0', '--no-color', '--no-ext-diff']), nomes, motivos);
+  const novos = git(pasta, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
+  for (const arquivo of novos) {
+    const caminho = join(pasta, arquivo);
+    try {
+      if (statSync(caminho).size > MAXIMO_ARQUIVO_NOVO) continue;
+      const texto = readFileSync(caminho, 'utf8');
+      for (const nome of nomes) if (contem(texto, nome)) motivos.push(`${arquivo}: "${nome}"`);
+    } catch (erro) {
+      process.stderr.write(`nomes-publicos: não leu ${arquivo} (${erro?.message ?? erro}).\n`);
+    }
+  }
+}
+
 function conferir(entrada) {
   const motivos = [];
 
@@ -147,6 +169,7 @@ function conferir(entrada) {
     const email = git(pasta, ['config', 'user.email']).trim();
     if (!EMAIL_PERMITIDO.test(email)) motivos.push(`e-mail do git fora do noreply do GitHub: ${email}`);
     conferirLinhas(git(pasta, ['diff', '--cached', '-U0', '--no-color', '--no-ext-diff']), nomes, motivos);
+    if (/\bgit\b[^\n]*\badd\b/.test(comando)) conferirArvore(pasta, nomes, motivos);
   } else {
     conferirLinhas(git(pasta, ['diff', '-U0', '--no-color', '--no-ext-diff', 'origin/main...HEAD']), nomes, motivos);
   }

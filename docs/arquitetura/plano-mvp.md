@@ -1568,6 +1568,16 @@ Antes da release 0.13.0, o dono pediu que o desenho no draw.io tivesse a organiz
 - [x] Testes `WEB-DRIO-052` a `057`.
 - [x] Passo de UX da release 0.13.0 para esta mudança (loja fictícia, `RASTRO_HOME` temporário, 1440 e 360 px, vertical e horizontal). Achou um defeito, corrigido antes da versão: um desenho com posições guardadas numa versão anterior aplicava o tamanho do balão antigo ao evento e ao gateway, e o círculo e o losango saíam esticados. A forma de tamanho fixo passa a manter o tamanho dela, centrada no lugar guardado (`WEB-DRMG-014`).
 
+## Governança: lições da release 0.13.0 `[x]` (pedido do dono em 2026-11-28)
+
+A entrega da 0.13.0 mostrou cinco pontos em que a governança não alcançou a IA. O dono pediu para melhorar.
+
+- [x] O hook de nomes públicos não via o commit com `git add` no mesmo comando: o stage ainda está vazio quando ele roda, e o nome de um repositório do dono entrou num commit (só o `gh pr create` barrou). Ele passa a conferir também a árvore e os arquivos novos nesse caso (`HOOK-NOMES-012` a `014`).
+- [x] Testes do frontend só por `npm run test:ci`: o `rtk` reescreveu `npx ng test --watch=false` sem os argumentos e o Karma não terminou. A skill `executar-plano-faseado` mandava justamente esse comando.
+- [x] Conferir na janela própria, e não só no navegador, o que mexe no que a janela carrega ou guarda, e onde fica o perfil do WebView2 para diagnóstico (`CLAUDE.md` e skill `gerar-release`).
+- [x] Barra ou cabeçalho que ganha controle se confere em 360 px na própria fase, com o caminho do print por emulação de tela (`CLAUDE.md` e skill `executar-plano-faseado`).
+- [x] Mudança no `.drawio` gerado se confere com um desenho guardado na versão anterior (`CLAUDE.md` e as duas skills), e o passo de UX da release ganha o roteiro de montagem da loja fictícia.
+
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 
 O Dependabot propôs o Roslyn 5.12 (`Microsoft.CodeAnalysis.CSharp.Workspaces` e `Workspaces.MSBuild`). Ele exige o MSBuild 18.7.1, e o MSBuild vem do SDK do .NET instalado na máquina de quem usa (MSBuildLocator): o SDK 10.0.1xx traz o MSBuild 18.0, o 10.0.2xx traz o 18.3, e só a faixa 10.0.3xx em diante atende. O dono decidiu ficar no Roslyn 5.9 por ora, e o Dependabot deixou de propor versão nova do Roslyn.
