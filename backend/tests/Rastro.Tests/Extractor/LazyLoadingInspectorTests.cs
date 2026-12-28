@@ -21,6 +21,7 @@ public class LazyLoadingInspectorTests
     [InlineData("LojaLazy")]
     [InlineData("LojaLazyLoader")]
     [InlineData("LojaSemLazy")]
+    [InlineData("LojaDoisContextos")]
     public async Task Fixture_Compila(string fixture) => await FixtureWorkspace.AssertCompilesAsync(FixtureWorkspace.Load(fixture));
 
     [Theory] // EXT-DBF-041
@@ -114,4 +115,69 @@ public class LazyLoadingInspectorTests
     [InlineData(UiLanguage.Spanish, "lee Pedido.Cliente de cada elemento dentro de un bucle, con lazy loading activado")]
     public async Task Mensagem_SaiNoIdiomaPedido(UiLanguage language, string expected) =>
         Assert.Contains(expected, Assert.Single(await LoopsAsync("LazyService.MontarDto", language: language)).Message);
+
+    [Theory] // EXT-DBF-049
+    [InlineData("OutroMetodoService.PeloGrupo", "chama Conversoes.ParaDto dentro de um laço, e Conversoes.ParaDto lê Pedido.Cliente")]
+    [InlineData("OutroMetodoService.PelaExtensao", "chama Conversoes.ParaDto dentro de um laço, e Conversoes.ParaDto lê Pedido.Cliente")]
+    [InlineData("OutroMetodoService.PeloConstrutor", "chama new PedidoResumo dentro de um laço, e new PedidoResumo lê Pedido.Cliente")]
+    [InlineData("OutroMetodoService.PelaInterface", "chama PedidoMapper.Mapear dentro de um laço, e PedidoMapper.Mapear lê Pedido.Cliente")]
+    [InlineData("OutroMetodoService.EmDoisSaltos", "chama Conversoes.ParaResumo dentro de um laço, e new PedidoResumo lê Pedido.Cliente")]
+    public async Task NavegacaoLidaNoMetodoQueRecebeOItem_ViraNMaisUmEmQuemPercorre(string entry, string expected)
+    {
+        var finding = Assert.Single(await LoopsAsync(entry));
+        Assert.Equal("Clientes", finding.Target);
+        Assert.Contains($"{entry} {expected}", finding.Message);
+        Assert.Contains(entry.Split('.')[1], finding.NodeId);
+    }
+
+    [Theory] // EXT-DBF-050
+    [InlineData("OutroMetodoSemProblemaService.ComInclude")]
+    [InlineData("OutroMetodoSemProblemaService.SoCampos")]
+    [InlineData("OutroMetodoSemProblemaService.UmPedidoSo")]
+    [InlineData("OutroMetodoSemProblemaService.OutroParametro")]
+    [InlineData("OutroMetodoSemProvaService.MetodoVirtual")]
+    public async Task ItemEntregueSemLeituraPreguicosa_NaoEAchado(string entry) => Assert.Empty(await LoopsAsync(entry));
+
+    [Theory] // EXT-DBF-050
+    [InlineData("OutroMetodoSemProvaService.CarregadoNoMeio")]
+    [InlineData("OutroMetodoSemProvaService.ParametroReatribuido")]
+    public async Task ItemRecarregadoNoCaminho_SoApontaAConsultaExplicita(string entry) =>
+        Assert.DoesNotContain(await LoopsAsync(entry), f => f.Message.Contains(LazyText));
+
+    [Theory] // EXT-DBF-051
+    [InlineData("ConsultaService.NavegacaoNoSelect", "lê Pedido.Cliente de cada item", "Clientes")]
+    [InlineData("ConsultaService.NavegacaoNoSegundoFrom", "lê Item.Produto de cada item", "Produtos")]
+    [InlineData("ConsultaService.ConsultaNoSelect", "consulta Clientes dentro de um laço", "Clientes")]
+    [InlineData("ConsultaService.PeloGrupo", "chama ClienteRepository.ObterAsync dentro de um laço", "Clientes")]
+    public async Task SintaxeDeConsultaEGrupoDeMetodos_ContamComoLaco(string entry, string expected, string table)
+    {
+        var finding = Assert.Single(await LoopsAsync(entry));
+        Assert.Equal(table, finding.Target);
+        Assert.Contains(expected, finding.Message);
+    }
+
+    [Theory] // EXT-DBF-052
+    [InlineData("ConsultaService.TudoTraduzido")]
+    [InlineData("ConsultaService.SubconsultaTraduzida")]
+    [InlineData("ConsultaService.SobreUmaTask")]
+    [InlineData("ConsultaService.ListaDoFrom")]
+    [InlineData("ConsultaService.ListaDoJoin")]
+    public async Task ConsultaTraduzidaOuListaLidaUmaVez_NaoContaComoLaco(string entry) => Assert.Empty(await LoopsAsync(entry));
+
+    [Theory] // EXT-DBF-053
+    [InlineData("PedidoService.PeloRegistro", 1)]
+    [InlineData("PedidoService.PeloOnConfiguring", 1)]
+    [InlineData("PedidoService.PeloSqlServer", 1)]
+    [InlineData("PedidoService.SemProxies", 0)]
+    public async Task ProxiesDeUmContexto_NaoValemParaOutro(string entry, int expected) =>
+        Assert.Equal(expected, (await LoopsAsync(entry, "LojaDoisContextos")).Count);
+
+    [Fact] // EXT-DBF-054
+    public async Task GrupoDeMetodos_ViraPassoDoFluxo()
+    {
+        var graph = await FlowExtractor.ExtractAsync(FixtureWorkspace.Load("LojaLazy"), "ConsultaService.PeloGrupo",
+            new ExtractionOptions { BaseDirectory = FixtureWorkspace.FixturesRoot });
+
+        Assert.Contains(graph.Nodes, n => n.Label == "ClienteRepository.ObterAsync");
+    }
 }

@@ -14,37 +14,61 @@ internal static class LazyLoadingInspector
 {
     private const string LoaderType = "ILazyLoader";
 
-    // Navegação lida de um item da lista: List é a lista percorrida, e ByProxy diz se ela depende do proxy.
-    private sealed record NavigationRead(string NodeId, MethodBody Body, MemberAccessExpressionSyntax At, IPropertySymbol Property, ExpressionSyntax List, bool ByProxy);
+    // Quantas entregas seguidas acompanhar: Select(ParaDto), que chama new PedidoDto(p).
+    private const int MaxPasses = 3;
+
+    private sealed record Navigation(MemberAccessExpressionSyntax At, IPropertySymbol Property, ExpressionSyntax Root, bool ByProxy);
+
+    // Navegação lida de um item da lista: List é a lista percorrida em Body. Quando quem lê é outro método, que
+    // recebeu o item, Path vai do método que Body chama até o que lê.
+    private sealed record NavigationRead(string NodeId, MethodBody Body, SyntaxNode At, Navigation Navigation, ExpressionSyntax List, IReadOnlyList<MethodBody> Path);
 
     public static async Task<FlowGraph> InspectAsync(FlowGraph graph, FlowWalker walker, Solution solution, string baseDirectory, DbSchema? repositorySchema, UiLanguage language, CancellationToken ct)
     {
         var bodies = await LoadBodiesAsync(walker, ct);
         var source = new EfQuerySource(walker, bodies, ct);
-        var reads = bodies.SelectMany(b => FindReads(b.Key, b.Value, source, ct)).ToList();
+        var reads = await FindReadsAsync(bodies, source, new ItemPassFinder(walker), ct);
         if (reads.Count == 0) return graph;
 
         var settings = await LazyLoadingSettings.ReadAsync(solution, ct);
         if (settings.Disabled) return graph;
-        var schema = repositorySchema ?? await DbAccessInspector.LoadSchemaAsync(solution, baseDirectory, ct);
-        var tables = DbAccessInspector.MapTables(schema);
+        var tables = DbAccessInspector.MapTables(repositorySchema ?? await DbAccessInspector.LoadSchemaAsync(solution, baseDirectory, ct));
 
         var findings = new List<Finding>();
         var reported = new HashSet<(string, string, string)>();
-        foreach (var read in reads.Where(r => !r.ByProxy || settings.ProxiesEnabled))
+        foreach (var read in reads)
         {
-            var entity = ReadEntity(read.Property);
-            if (!tables.TryGetValue(entity, out var table) || settings.AutoIncluded.Contains(read.Property.Name) || LoadsEntity(read.Body, entity, ct)) continue;
-            // Entidade por onde a consulta já passou (i.Pedido, com i vindo de pedido.Itens): o EF liga as duas na memória.
-            if (source.Trace(read.List, read.Body) is not { } trail || trail.Includes.Contains(read.Property.Name) || trail.Entities.Contains(entity)) continue;
-            if (!reported.Add((read.NodeId, read.Property.ContainingType.Name, read.Property.Name))) continue;
-            findings.Add(new Finding(FindingKind.QueryInLoop, FindingSeverity.Warning, read.NodeId,
-                ExtractorText.Get("Db.LazyLoadInLoop", language, $"{read.Body.Method.ContainingType.Name}.{read.Body.Method.Name}",
-                    $"{read.Property.ContainingType.Name}.{read.Property.Name}", table),
+            var property = read.Navigation.Property;
+            if (!tables.TryGetValue(ReadEntity(property), out var table) || !IsLazy(read, source, settings, ct)) continue;
+            if (!reported.Add((read.NodeId, property.ContainingType.Name, property.Name))) continue;
+            findings.Add(new Finding(FindingKind.QueryInLoop, FindingSeverity.Warning, read.NodeId, Describe(read, table, language),
                 walker.LocationOf(read.At.GetLocation()), table));
         }
         return findings.Count == 0 ? graph : DbAccessInspector.AddFindings(graph, findings);
     }
+
+    // As provas: a lista sai do EF, o lazy loading vale para o contexto dela e nada trouxe a navegação antes.
+    private static bool IsLazy(NavigationRead read, EfQuerySource source, LazyLoadingSettings settings, CancellationToken ct)
+    {
+        var (name, entity) = (read.Navigation.Property.Name, ReadEntity(read.Navigation.Property));
+        if (settings.AutoIncluded.Contains(name) || read.Path.Prepend(read.Body).Any(b => LoadsEntity(b, entity, ct))) return false;
+        // Entidade por onde a consulta já passou (i.Pedido, com i vindo de pedido.Itens): o EF liga as duas na memória.
+        return source.Trace(read.List, read.Body) is { } trail && !trail.Includes.Contains(name) && !trail.Entities.Contains(entity)
+            && (!read.Navigation.ByProxy || trail.Contexts.All(settings.IsProxied));
+    }
+
+    private static string Describe(NavigationRead read, string table, UiLanguage language)
+    {
+        var navigation = $"{read.Navigation.Property.ContainingType.Name}.{read.Navigation.Property.Name}";
+        return read.Path is [var callee, ..]
+            ? ExtractorText.Get("Db.LazyLoadInLoopCall", language, GetName(read.Body), GetName(callee), GetName(read.Path[^1]), navigation, table)
+            : ExtractorText.Get("Db.LazyLoadInLoop", language, GetName(read.Body), navigation, table);
+    }
+
+    // O construtor aparece como new PedidoDto, e não como PedidoDto..ctor.
+    private static string GetName(MethodBody body) => body.Method.MethodKind == MethodKind.Constructor
+        ? $"new {body.Method.ContainingType.Name}"
+        : $"{body.Method.ContainingType.Name}.{body.Method.Name}";
 
     private static async Task<Dictionary<string, MethodBody>> LoadBodiesAsync(FlowWalker walker, CancellationToken ct)
     {
@@ -55,20 +79,62 @@ internal static class LazyLoadingInspector
         return bodies;
     }
 
-    private static IEnumerable<NavigationRead> FindReads(string nodeId, MethodBody body, EfQuerySource source, CancellationToken ct)
+    private static async Task<List<NavigationRead>> FindReadsAsync(Dictionary<string, MethodBody> bodies, EfQuerySource source, ItemPassFinder finder, CancellationToken ct)
+    {
+        var reads = new List<NavigationRead>();
+        foreach (var (nodeId, body) in bodies)
+        {
+            foreach (var navigation in FindNavigations(body, ct))
+                if (source.FindList(navigation.Root, body.Model) is { } list)
+                    reads.Add(new NavigationRead(nodeId, body, navigation.At, navigation, list, []));
+
+            foreach (var pass in await finder.FindAsync(body, ct))
+            {
+                var list = pass.Item is null ? LinqLambda.FindSource(pass.At, body.Model, ct) : source.FindList(pass.Item, body.Model);
+                if (list is null) continue;
+                foreach (var (path, navigation) in await FindParameterReadsAsync(pass, finder, ct))
+                    reads.Add(new NavigationRead(nodeId, body, pass.At, navigation, list, path));
+            }
+        }
+        return reads;
+    }
+
+    // As navegações que o método lê do parâmetro que recebeu, nele mesmo ou em outro a que ele entrega o parâmetro.
+    private static async Task<List<(IReadOnlyList<MethodBody> Path, Navigation Navigation)>> FindParameterReadsAsync(ItemPass first, ItemPassFinder finder, CancellationToken ct)
+    {
+        var reads = new List<(IReadOnlyList<MethodBody>, Navigation)>();
+        var visited = new HashSet<ParameterSyntax> { first.Parameter };
+        var pending = new List<(ItemPass Pass, MethodBody[] Path)> { (first, [first.Reader]) };
+        for (var hop = 0; hop < MaxPasses && pending.Count > 0; hop++)
+        {
+            var next = new List<(ItemPass, MethodBody[])>();
+            foreach (var ((_, _, reader, parameter), path) in pending)
+            {
+                reads.AddRange(FindNavigations(reader, ct).Where(n => IsParameter(n.Root, parameter, reader, ct)).Select(n => ((IReadOnlyList<MethodBody>)path, n)));
+                next.AddRange((await finder.FindAsync(reader, ct)).Where(p => p.Item is not null && IsParameter(p.Item, parameter, reader, ct) && visited.Add(p.Parameter))
+                    .Select(p => (p, (MethodBody[])[.. path, p.Reader])));
+            }
+            pending = next;
+        }
+        return reads;
+    }
+
+    private static bool IsParameter(ExpressionSyntax expression, ParameterSyntax parameter, MethodBody body, CancellationToken ct) =>
+        expression is IdentifierNameSyntax name && name.Identifier.ValueText == parameter.Identifier.ValueText
+        && body.Model.GetSymbolInfo(name, ct).Symbol?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) == parameter;
+
+    private static IEnumerable<Navigation> FindNavigations(MethodBody body, CancellationToken ct)
     {
         foreach (var access in body.Node.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
         {
             if (IsWrittenOrNamed(access) || body.Model.GetSymbolInfo(access, ct).Symbol is not IPropertySymbol { IsStatic: false } property) continue;
             var byProxy = property.IsVirtual || property.IsOverride;
-            if (!byProxy && !UsesLoader(property, ct)) continue;
-            if (FindOwnerList(access.Expression, body, source) is { } list)
-                yield return new NavigationRead(nodeId, body, access, property, list, byProxy);
+            if (byProxy || UsesLoader(property, ct)) yield return new Navigation(access, property, FindRoot(access.Expression), byProxy);
         }
     }
 
-    // A lista do item na raiz do caminho: em p.Cliente.Endereco, a de p.
-    private static ExpressionSyntax? FindOwnerList(ExpressionSyntax owner, MethodBody body, EfQuerySource source)
+    // O item na raiz do caminho: em p.Cliente.Endereco, o p.
+    private static ExpressionSyntax FindRoot(ExpressionSyntax owner)
     {
         while (owner is MemberAccessExpressionSyntax or PostfixUnaryExpressionSyntax or ParenthesizedExpressionSyntax)
             owner = owner switch
@@ -77,7 +143,7 @@ internal static class LazyLoadingInspector
                 PostfixUnaryExpressionSyntax notNull => notNull.Operand,
                 _ => ((ParenthesizedExpressionSyntax)owner).Expression
             };
-        return source.FindList(owner, body.Model);
+        return owner;
     }
 
     // p.Cliente = x só grava, e nameof(p.Cliente) nem roda.

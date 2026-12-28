@@ -1592,12 +1592,17 @@ Um comentário numa postagem perguntou se o Rastro pega o N+1 que nasce do lazy 
 
 - [x] A lambda de um LINQ em memória (`Enumerable`), do `List.ForEach` e do `Parallel` conta como laço, para consulta e para gravação. A lambda que o EF traduz para SQL (árvore de expressão) não conta, nem o que está dentro dela, e a que só monta um `IQueryable` também não.
 - [x] Navegação lida de cada item de uma lista (`pedidos.Select(p => p.Cliente.Nome)`, `foreach`) vira achado quando há prova: lazy loading ligado (`UseLazyLoadingProxies` com navegação virtual, ou `ILazyLoader` na entidade), lista que sai de uma consulta do EF (também por variável, repositório e serviço fino) e nenhum `Include` ou `AutoInclude` para ela. Um achado por navegação em cada método.
-- [x] Sem prova, sem achado: consulta reatribuída, `Include` montado em execução, lista recebida por parâmetro, `LazyLoadingEnabled = false` em algum ponto da solution navegação de volta para a entidade de origem e método que também carrega a entidade da navegação (o EF pode já ter ligado as duas na memória).
+- [x] Sem prova, sem achado: consulta reatribuída, `Include` montado em execução, lista recebida por parâmetro, `LazyLoadingEnabled = false` em algum ponto da solution, navegação de volta para a entidade de origem e método que também carrega a entidade da navegação (o EF pode já ter ligado as duas na memória).
 - [x] Decisão: usa o achado de consulta dentro de laço (`QueryInLoop`), com mensagem própria nos três idiomas, como o N+1 de escrita. Tela, API e prompt de melhoria não mudam.
 - [x] Testes `EXT-DBF-040` a `048`, com as fixtures fictícias `LojaLazy`, `LojaLazyLoader` e `LojaSemLazy`.
-- [ ] Leitura da navegação em outro método, que recebe o item: `pedidos.Select(ParaDto)` e `new PedidoDto(p)`.
-- [ ] Sintaxe de consulta (`from p in pedidos select ...`) e grupo de métodos (`ids.Select(repositorio.ObterAsync)`) como laço.
-- [ ] Lazy loading ligado é lido na solution inteira: com dois `DbContext` e só um com proxies, a navegação virtual do outro também vira achado.
+- [x] Leitura da navegação em outro método, que recebe o item: `pedidos.Select(ParaDto)`, `p.ParaDto()`, `mapper.Mapear(p)` e `new PedidoDto(p)`, em até três saltos. O achado fica em quem percorre a lista e diz quem lê a navegação.
+- [x] Sintaxe de consulta (`from p in pedidos select ...`) e grupo de métodos (`ids.Select(repositorio.ObterAsync)`) contam como laço. O método passado pelo nome a um LINQ em memória também vira passo do fluxo, como já era com a lambda.
+- [x] O `UseLazyLoadingProxies` vale para o `DbContext` em que aparece (`OnConfiguring`, `AddDbContext<T>`, `AddSqlServer<T>` ou `new DbContextOptionsBuilder<T>()`). Quando o código não diz de qual contexto é, vale para todos.
+- [x] Caminho absoluto do Windows (`C:/...`) e `..` com barra invertida são recusados em qualquer sistema. No Linux eles passavam por nome de arquivo: não saíam do repositório, mas a resposta era "não encontrado" no lugar de "caminho inválido", e quatro casos de teste falhavam.
+- [x] Testes `EXT-DBF-049` a `054`, com a fixture fictícia `LojaDoisContextos`.
+- [ ] Projeção que o EF avalia no cliente: `db.Pedidos.Select(p => ParaDto(p))`, com `ParaDto` lendo a navegação.
+- [ ] Contexto recebido por interface (`ILojaContext`): com dois `DbContext` e só um com proxies, a navegação virtual do outro ainda vira achado.
+- [ ] Item recebido por construtor primário (`record PedidoDto(Pedido p)`) ou repassado por `: this(...)` e `: base(...)`.
 
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 

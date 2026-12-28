@@ -231,7 +231,7 @@ internal static class DbAccessInspector
     // a condição, seguindo as chamadas de edges. Anda em largura, nunca volta a um método já visto (recursão não
     // gira sem fim) e para depois de MaxChainHops saltos.
     private static List<List<string>> Reach(string start, string origin, FlowWalker walker, Dictionary<string, MethodScan> scans,
-        Func<MethodScan, IEnumerable<InvocationExpressionSyntax>> edges, Func<string, bool> found)
+        Func<MethodScan, IEnumerable<ExpressionSyntax>> edges, Func<string, bool> found)
     {
         var visited = new HashSet<string>(StringComparer.Ordinal) { origin, start };
         var frontier = new List<List<string>> { new() { start } };
@@ -268,6 +268,12 @@ internal static class DbAccessInspector
                         if (FromDbSet(expr, entity.Name, body, model, ct) is { } hit) scan.Hits.Add(hit);
                     if (expr is InvocationExpressionSyntax call && Symbol(call, model, ct) is { } symbol)
                         Invocation(scan, call, symbol, body, model, ct);
+                    // ids.Select(repositorio.ObterAsync): o método chamado por item, sem os parênteses.
+                    else if (LinqLambda.FindMethodGroup(expr, model, ct) is { } group && !IsEf(group))
+                    {
+                        scan.Calls.Add(expr);
+                        if (!LinqLambda.IsQueryable(group.ReturnType)) scan.LoopCalls.Add(expr);
+                    }
                     break;
             }
         }
@@ -560,7 +566,8 @@ internal static class DbAccessInspector
     }
 
     // Só o corpo do laço repete: a coleção do foreach e a condição do for rodam uma vez (ou são o próprio laço).
-    // A lambda de um LINQ em memória também repete: lista.Select(x => ...) roda uma vez por item (Fase 69).
+    // A lambda de um LINQ em memória também repete: lista.Select(x => ...) roda uma vez por item (Fase 69), e a
+    // cláusula de uma consulta (from x in lista select ...) também.
     private static bool InLoop(SyntaxNode node, SyntaxNode body, SemanticModel model, CancellationToken ct)
     {
         for (var current = node; current is not null && current != body; current = current.Parent)
@@ -574,6 +581,7 @@ internal static class DbAccessInspector
                 _ => null
             };
             if (statement == current) return true;
+            if (LinqQuery.IsRepeated(current, model, ct) is { } repeated) return repeated;
             if (current is AnonymousFunctionExpressionSyntax lambda) return LinqLambda.IsRepeated(lambda, model, ct);
             if (current is LocalFunctionStatementSyntax) return false;
         }
@@ -720,8 +728,8 @@ internal static class DbAccessInspector
         public IMethodSymbol Method { get; } = method;
         public List<Hit> Hits { get; } = [];
         // Toda chamada a outro método do código (não do EF), para seguir a cadeia até quem consulta.
-        public List<InvocationExpressionSyntax> Calls { get; } = [];
-        public List<InvocationExpressionSyntax> LoopCalls { get; } = [];
+        public List<ExpressionSyntax> Calls { get; } = [];
+        public List<ExpressionSyntax> LoopCalls { get; } = [];
         // As chamadas cujo resultado o método devolve sem tocar (serviço fino).
         public List<InvocationExpressionSyntax> Returned { get; } = [];
         public List<(InvocationExpressionSyntax Call, string Filter, SyntaxNode At)> FilteredCalls { get; } = [];

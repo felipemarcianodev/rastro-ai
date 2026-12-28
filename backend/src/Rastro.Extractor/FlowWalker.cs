@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
+using Microsoft.CodeAnalysis.Text;
 using Rastro.Core.Graph;
 using Rastro.Core.Http;
 using Rastro.Extractor.Resources;
@@ -65,13 +66,13 @@ internal sealed partial class FlowWalker(
 
     // Chamada (arquivo e posição) -> nó do método que ela atende. A inspeção de banco usa para saber que
     // método uma chamada dentro de um laço, ou antes de um filtro, alcança.
-    private readonly Dictionary<(string File, int Start), string> _callTargets = [];
+    private readonly Dictionary<(string File, TextSpan Span), string> _callTargets = [];
 
     internal string? TargetOf(SyntaxNode call) =>
-        _callTargets.TryGetValue((call.SyntaxTree.FilePath, call.SpanStart), out var id) ? id : null;
+        _callTargets.TryGetValue((call.SyntaxTree.FilePath, call.Span), out var id) ? id : null;
 
-    private void RecordTarget(InvocationExpressionSyntax invocation, string target) =>
-        _callTargets[(invocation.SyntaxTree.FilePath, invocation.SpanStart)] = target;
+    private void RecordTarget(ExpressionSyntax call, string target) =>
+        _callTargets[(call.SyntaxTree.FilePath, call.Span)] = target;
 
     private readonly Dictionary<string, IMethodSymbol> _methods = new(StringComparer.Ordinal);
 
@@ -282,16 +283,31 @@ internal sealed partial class FlowWalker(
     // Chamadas dentro de uma expressão, na ordem de execução (a interna antes da externa).
     private async Task WalkExpressionAsync(SyntaxNode node, string parent, string? label, WalkContext ctx)
     {
-        var invocations = node
+        var calls = node
             .DescendantNodesAndSelf(n => n is not LocalFunctionStatementSyntax)
-            .OfType<InvocationExpressionSyntax>()
-            .Where(i => i.Expression is not IdentifierNameSyntax { Identifier.ValueText: "nameof" })
-            .OrderBy(i => i.Span.End)
-            .ThenByDescending(i => i.SpanStart)
+            .OfType<ExpressionSyntax>()
+            .Where(e => e is InvocationExpressionSyntax { Expression: not IdentifierNameSyntax { Identifier.ValueText: "nameof" } }
+                || LinqLambda.FindMethodGroup(e, ctx.Model, ctx.Ct) is not null)
+            .OrderBy(e => e.Span.End)
+            .ThenByDescending(e => e.SpanStart)
             .ToList();
 
-        foreach (var invocation in invocations)
-            await HandleInvocationAsync(invocation, parent, label, ctx);
+        foreach (var call in calls)
+        {
+            if (call is InvocationExpressionSyntax invocation) await HandleInvocationAsync(invocation, parent, label, ctx);
+            else await HandleMethodGroupAsync(call, parent, label, ctx);
+        }
+    }
+
+    // ids.Select(repositorio.ObterAsync): o mesmo passo de ids.Select(id => repositorio.ObterAsync(id)). Método de
+    // fora do código (ids.Select(Convert.ToString)) não vira passo.
+    private async Task HandleMethodGroupAsync(ExpressionSyntax group, string parent, string? label, WalkContext ctx)
+    {
+        if (LinqLambda.FindMethodGroup(group, ctx.Model, ctx.Ct) is not { } called) return;
+        var method = Close(Normalize(called), ctx);
+        var text = Clean(group.ToString());
+        if (IsInSolution(method) && !TryRefitCall(group, method, text, parent, label, ctx))
+            await ResolveCallAsync(group, group, method, text, parent, label, ctx);
     }
 
     private async Task HandleInvocationAsync(InvocationExpressionSyntax invocation, string parent, string? label, WalkContext ctx)
@@ -314,20 +330,7 @@ internal sealed partial class FlowWalker(
 
         var method = Close(Normalize(called), ctx);
 
-        if (IsReflection(method))
-        {
-            AddUnresolved(invocation, UnresolvedReason.Reflection, callText, method.ToDisplayString(), parent, label);
-            return;
-        }
-
-        if (IsMessageDispatch(method))
-        {
-            var message = invocation.ArgumentList.Arguments.FirstOrDefault() is { } argument
-                ? ctx.Model.GetTypeInfo(argument.Expression, ctx.Ct).Type?.ToDisplayString()
-                : null;
-            AddUnresolved(invocation, UnresolvedReason.MessageDispatch, callText, message ?? method.ToDisplayString(), parent, label);
-            return;
-        }
+        if (TryRuntimeDispatch(invocation, method, callText, parent, label, ctx)) return;
 
         if (options.HttpCalls && TryHttpCall(invocation, method, callText, parent, label, ctx))
             return;
@@ -338,33 +341,7 @@ internal sealed partial class FlowWalker(
 
         if (IsInSolution(method))
         {
-            if (!NeedsImplementation(method))
-            {
-                var target = await WalkMethodAsync(method, ctx.Depth + 1, isEntry: false, ctx.Ct);
-                graph.AddEdge(parent, target, label);
-                RecordTarget(invocation, target);
-                return;
-            }
-
-            var receiver = invocation.Expression is MemberAccessExpressionSyntax access
-                ? ctx.Model.GetTypeInfo(access.Expression, ctx.Ct).Type as INamedTypeSymbol
-                : null;
-            var implementations = await FindImplementationsAsync(method, receiver is null ? null : Substitute(receiver, ctx) as INamedTypeSymbol, ctx.Ct);
-            switch (implementations.Count)
-            {
-                case 1:
-                    var target = await WalkMethodAsync(implementations[0], ctx.Depth + 1, isEntry: false, ctx.Ct);
-                    graph.AddEdge(parent, target, label);
-                    RecordTarget(invocation, target);
-                    break;
-                case 0:
-                    AddUnresolved(invocation, UnresolvedReason.NoImplementation, callText, method.ToDisplayString(), parent, label);
-                    break;
-                default:
-                    var candidates = string.Join(", ", implementations.Select(i => i.ContainingType.ToDisplayString()));
-                    AddUnresolved(invocation, UnresolvedReason.MultipleImplementations, callText, candidates, parent, label);
-                    break;
-            }
+            await ResolveCallAsync(invocation, invocation.Expression, method, callText, parent, label, ctx);
             return;
         }
 
@@ -375,6 +352,55 @@ internal sealed partial class FlowWalker(
                 Project: method.ContainingAssembly?.Name));
             graph.AddEdge(parent, id, label, ToLocation(invocation.GetLocation()));
         }
+    }
+
+    // Reflexão e envio de mensagem: o destino só se conhece em execução.
+    private bool TryRuntimeDispatch(InvocationExpressionSyntax invocation, IMethodSymbol method, string callText, string parent, string? label, WalkContext ctx)
+    {
+        if (IsReflection(method))
+        {
+            AddUnresolved(invocation, UnresolvedReason.Reflection, callText, method.ToDisplayString(), parent, label);
+            return true;
+        }
+
+        if (IsMessageDispatch(method))
+        {
+            var message = invocation.ArgumentList.Arguments.FirstOrDefault() is { } argument
+                ? ctx.Model.GetTypeInfo(argument.Expression, ctx.Ct).Type?.ToDisplayString()
+                : null;
+            AddUnresolved(invocation, UnresolvedReason.MessageDispatch, callText, message ?? method.ToDisplayString(), parent, label);
+            return true;
+        }
+        return false;
+    }
+
+    // Chamada a um método do código: segue para ele ou, na interface, para a implementação única. called é a
+    // expressão que nomeia o método (repositorio.ObterAsync), de onde sai o tipo de quem recebe a chamada.
+    private async Task ResolveCallAsync(ExpressionSyntax call, ExpressionSyntax called, IMethodSymbol method, string callText, string parent, string? label, WalkContext ctx)
+    {
+        if (NeedsImplementation(method))
+        {
+            var receiver = called is MemberAccessExpressionSyntax access
+                ? ctx.Model.GetTypeInfo(access.Expression, ctx.Ct).Type as INamedTypeSymbol
+                : null;
+            var implementations = await FindImplementationsAsync(method, receiver is null ? null : Substitute(receiver, ctx) as INamedTypeSymbol, ctx.Ct);
+            if (implementations.Count == 0)
+            {
+                AddUnresolved(call, UnresolvedReason.NoImplementation, callText, method.ToDisplayString(), parent, label);
+                return;
+            }
+            if (implementations.Count > 1)
+            {
+                var candidates = string.Join(", ", implementations.Select(i => i.ContainingType.ToDisplayString()));
+                AddUnresolved(call, UnresolvedReason.MultipleImplementations, callText, candidates, parent, label);
+                return;
+            }
+            method = implementations[0];
+        }
+
+        var target = await WalkMethodAsync(method, ctx.Depth + 1, isEntry: false, ctx.Ct);
+        graph.AddEdge(parent, target, label);
+        RecordTarget(call, target);
     }
 
     // Chamada do HttpClient: vira um nó próprio por local de chamada (h:arquivo:linha:coluna), com o
@@ -412,7 +438,7 @@ internal sealed partial class FlowWalker(
     // verbo e o template do atributo. Reconhece pelo símbolo do atributo (namespace Refit); se a dll não foi
     // resolvida, aceita o atributo sem símbolo quando o arquivo importa ou qualifica o namespace Refit.
     // Com as chamadas HTTP desligadas, vira um nó externo (nunca "sem implementação").
-    private bool TryRefitCall(InvocationExpressionSyntax invocation, IMethodSymbol method, string callText, string parent, string? label, WalkContext ctx)
+    private bool TryRefitCall(ExpressionSyntax invocation, IMethodSymbol method, string callText, string parent, string? label, WalkContext ctx)
     {
         if (method.ContainingType.TypeKind != TypeKind.Interface) return false;
         var call = ReadRefitAttribute(method, out var template);
@@ -910,7 +936,7 @@ internal sealed partial class FlowWalker(
         return id;
     }
 
-    private void AddUnresolved(InvocationExpressionSyntax invocation, UnresolvedReason reason, string label, string detail, string parent, string? edgeLabel)
+    private void AddUnresolved(ExpressionSyntax invocation, UnresolvedReason reason, string label, string detail, string parent, string? edgeLabel)
     {
         var location = ToLocation(invocation.GetLocation());
         var id = $"u:{location?.File}:{location?.Line}:{invocation.GetLocation().GetLineSpan().StartLinePosition.Character + 1}";

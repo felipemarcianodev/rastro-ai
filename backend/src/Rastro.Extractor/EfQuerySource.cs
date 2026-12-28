@@ -12,11 +12,13 @@ internal sealed class QueryTrail
     public HashSet<string> Includes { get; } = new(StringComparer.Ordinal);
     public HashSet<string> Entities { get; } = new(StringComparer.Ordinal);
     public HashSet<SyntaxNode> Open { get; } = [];
+    // De cada DbSet alcançado, o nome do DbContext e o das bases dele. Vazio quando o código só mostra uma interface.
+    public List<IReadOnlyList<string>> Contexts { get; } = [];
 }
 
 // De onde vêm as entidades de uma expressão: anda para trás, da lista até o DbSet, pela variável, pelo LINQ que
-// não troca o tipo do item e pelos métodos do fluxo que devolvem a consulta (serviço fino e repositório). Nulo quando não dá para provar: projeção, variável reatribuída,
-// parâmetro ou Include montado em execução.
+// não troca o tipo do item e pelos métodos do fluxo que devolvem a consulta (serviço fino e repositório). Nulo quando não dá
+// para provar: projeção, variável reatribuída, parâmetro ou Include montado em execução.
 internal sealed class EfQuerySource(FlowWalker walker, IReadOnlyDictionary<string, MethodBody> bodies, CancellationToken ct)
 {
     private const int MaxHops = 5;
@@ -51,6 +53,7 @@ internal sealed class EfQuerySource(FlowWalker walker, IReadOnlyDictionary<strin
         return model.GetSymbolInfo(item, ct).Symbol?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) switch
         {
             ForEachStatementSyntax loop => loop.Expression,
+            QueryClauseSyntax clause => LinqQuery.FindSource(clause, model, ct),
             ParameterSyntax { Parent: SimpleLambdaExpressionSyntax lambda } => LinqLambda.FindSource(lambda, model, ct),
             ParameterSyntax { Parent: ParameterListSyntax { Parent: ParenthesizedLambdaExpressionSyntax lambda } list } parameter
                 when list.Parameters[0] == parameter => LinqLambda.FindSource(lambda, model, ct),
@@ -63,9 +66,25 @@ internal sealed class EfQuerySource(FlowWalker walker, IReadOnlyDictionary<strin
         if (!trail.Open.Add(expression)) return false;
         var type = body.Model.GetTypeInfo(expression, ct).Type;
         if (type is not null) trail.Entities.Add(ReadItemType(type));
-        var found = DbAccessInspector.DbSetEntity(type) is not null || FollowSource(expression, body, trail, hops);
+        var isSet = DbAccessInspector.DbSetEntity(type) is not null;
+        if (isSet) trail.Contexts.Add(ReadContext(expression, body));
+        var found = isSet || FollowSource(expression, body, trail, hops);
         trail.Open.Remove(expression);
         return found;
+    }
+
+    // O DbContext de db.Pedidos ou db.Set<Pedido>(); dentro do próprio contexto, a classe do método.
+    private IReadOnlyList<string> ReadContext(ExpressionSyntax set, MethodBody body)
+    {
+        var called = set is InvocationExpressionSyntax call ? call.Expression : set;
+        var type = called is MemberAccessExpressionSyntax access ? body.Model.GetTypeInfo(access.Expression, ct).Type : body.Method.ContainingType;
+        var names = new List<string>();
+        for (; type is not null; type = type.BaseType)
+        {
+            if (type.Name == "DbContext") return names;
+            names.Add(type.Name);
+        }
+        return [];
     }
 
     private bool FollowSource(ExpressionSyntax expression, MethodBody body, QueryTrail trail, int hops)
@@ -117,9 +136,12 @@ internal sealed class EfQuerySource(FlowWalker walker, IReadOnlyDictionary<strin
     {
         if (body.Model.GetSymbolInfo(name, ct).Symbol is not ILocalSymbol local
             || local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(ct) is not VariableDeclaratorSyntax { Initializer.Value: { } value }) return null;
-        SyntaxNode scope = value.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? body.Node;
-        return scope.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == local.Name && IsWritten(id)) ? null : value;
+        return IsWritten(local.Name, value.FirstAncestorOrSelf<MemberDeclarationSyntax>() ?? body.Node) ? null : value;
     }
+
+    // A variável ou o parâmetro recebe outro valor em algum ponto do trecho.
+    public static bool IsWritten(string name, SyntaxNode scope) =>
+        scope.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == name && IsWritten(id));
 
     // x = ..., (x, y) = ..., ref x e out x.
     private static bool IsWritten(IdentifierNameSyntax name)
