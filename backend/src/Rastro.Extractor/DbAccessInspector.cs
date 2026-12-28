@@ -65,10 +65,8 @@ internal static class DbAccessInspector
         }
         if (!scans.Values.Any(s => s.Hits.Count > 0 || s.ImmediateWrites.Count > 0)) return graph;
 
-        var schema = repositorySchema ?? await SchemaAsync(solution, baseDirectory, ct);
-        var tables = schema.Tables.Where(t => t.Entity is not null)
-            .GroupBy(t => t.Entity!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => DbNames.Display(g.First().Schema, g.First().Name, schema.Dialect), StringComparer.Ordinal);
+        var schema = repositorySchema ?? await LoadSchemaAsync(solution, baseDirectory, ct);
+        var tables = MapTables(schema);
         var procedures = schema.Procedures.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var tableByEntity = schema.Tables.Where(t => t.Entity is not null)
             .GroupBy(t => t.Entity!, StringComparer.Ordinal)
@@ -200,10 +198,24 @@ internal static class DbAccessInspector
             }
         }
 
+        return AddFindings(graph with
+        {
+            Nodes = graph.Nodes.Select(n => accesses.TryGetValue(n.Id, out var list) && list.Count > 0 ? n with { Db = list } : n).ToList()
+        }, findings);
+    }
+
+    // A entidade e o nome da tabela dela no esquema.
+    internal static Dictionary<string, string> MapTables(DbSchema schema) =>
+        schema.Tables.Where(t => t.Entity is not null)
+            .GroupBy(t => t.Entity!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => DbNames.Display(g.First().Schema, g.First().Name, schema.Dialect), StringComparer.Ordinal);
+
+    // Junta os achados aos do grafo, na ordem dos passos e das linhas.
+    internal static FlowGraph AddFindings(FlowGraph graph, IEnumerable<Finding> findings)
+    {
         var order = graph.Nodes.Select((n, i) => (n.Id, i)).ToDictionary(x => x.Id, x => x.i);
         return graph with
         {
-            Nodes = graph.Nodes.Select(n => accesses.TryGetValue(n.Id, out var list) && list.Count > 0 ? n with { Db = list } : n).ToList(),
             Findings = (graph.Findings ?? []).Concat(findings)
                 .OrderBy(f => order.GetValueOrDefault(f.NodeId, int.MaxValue))
                 .ThenBy(f => f.Location?.Line ?? 0)
@@ -308,7 +320,7 @@ internal static class DbAccessInspector
             && Closed(EntityArgument(symbol, call, model, ct), scan.Method) is { } entity)
         {
             scan.Writes = true;
-            scan.Hits.Add(new Hit(entity.Name, null, null, null, op, call, InLoop(call, body), false, null, null));
+            scan.Hits.Add(new Hit(entity.Name, null, null, null, op, call, InLoop(call, body, model, ct), false, null, null));
             return;
         }
         // _db.Entry(x).CurrentValues.SetValues(e): copia os valores sobre a entidade rastreada, é uma alteração.
@@ -320,7 +332,7 @@ internal static class DbAccessInspector
             if (entry.Symbol is not null && Closed(EntityArgument(entry.Symbol, entry.Call, model, ct), scan.Method) is { } changed)
             {
                 scan.Writes = true;
-                scan.Hits.Add(new Hit(changed.Name, null, null, null, DbOperation.Update, call, InLoop(call, body), false, null, null));
+                scan.Hits.Add(new Hit(changed.Name, null, null, null, DbOperation.Update, call, InLoop(call, body, model, ct), false, null, null));
             }
             return;
         }
@@ -336,17 +348,17 @@ internal static class DbAccessInspector
             Hit? hit = null;
             if (procedure is not null)
             {
-                hit = new Hit(null, null, procedure, symbol.Name, DbOperation.Execute, call, InLoop(call, body), false, null, sql);
+                hit = new Hit(null, null, procedure, symbol.Name, DbOperation.Execute, call, InLoop(call, body, model, ct), false, null, sql);
                 scan.Hits.Add(hit);
             }
             if (WriteCommands.Contains(symbol.Name))
-                scan.ImmediateWrites.Add(new ImmediateWrite(call, hit, sql is not null && WrittenTable.Match(sql) is { Success: true } m ? DbNames.Unquote(m.Groups[1].Value) : null, symbol.Name, InLoop(call, body)));
+                scan.ImmediateWrites.Add(new ImmediateWrite(call, hit, sql is not null && WrittenTable.Match(sql) is { Success: true } m ? DbNames.Unquote(m.Groups[1].Value) : null, symbol.Name, InLoop(call, body, model, ct)));
             if (hit is not null || WriteCommands.Contains(symbol.Name)) return;
         }
         if (!IsEf(symbol) && symbol.MethodKind == MethodKind.Ordinary)
         {
             scan.Calls.Add(call);
-            if (InLoop(call, body)) scan.LoopCalls.Add(call);
+            if (InLoop(call, body, model, ct)) scan.LoopCalls.Add(call);
             var (chain, end) = Chain(call);
             // A chamada cujo resultado o método devolve como está (return, => ou return await): um serviço fino.
             if (chain.All(c => c.Name == "ConfigureAwait") && end.Parent is ReturnStatementSyntax or ArrowExpressionClauseSyntax) scan.Returned.Add(call);
@@ -463,7 +475,7 @@ internal static class DbAccessInspector
         var materializerAt = chain.FindIndex(c => Materializers.Contains(c.Name));
         var beforeMaterializer = materializerAt < 0 ? names : names.Take(materializerAt).ToList();
         var bounded = beforeMaterializer.Contains("Where") && beforeMaterializer.Any(RowLimits.Contains);
-        return new Hit(entity, setName, procedure, rawMethod, op, expr, InLoop(expr, body), tracked, bounded ? null : LateFilter(chain, end, body), sql)
+        return new Hit(entity, setName, procedure, rawMethod, op, expr, InLoop(expr, body, model, ct), tracked, bounded ? null : LateFilter(chain, end, body), sql)
         {
             Bounded = bounded,
             ImmediateWrite = names.FirstOrDefault(ImmediateWriteMethods.Contains),
@@ -548,7 +560,8 @@ internal static class DbAccessInspector
     }
 
     // Só o corpo do laço repete: a coleção do foreach e a condição do for rodam uma vez (ou são o próprio laço).
-    private static bool InLoop(SyntaxNode node, SyntaxNode body)
+    // A lambda de um LINQ em memória também repete: lista.Select(x => ...) roda uma vez por item (Fase 69).
+    private static bool InLoop(SyntaxNode node, SyntaxNode body, SemanticModel model, CancellationToken ct)
     {
         for (var current = node; current is not null && current != body; current = current.Parent)
         {
@@ -561,7 +574,8 @@ internal static class DbAccessInspector
                 _ => null
             };
             if (statement == current) return true;
-            if (current is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax) return false;
+            if (current is AnonymousFunctionExpressionSyntax lambda) return LinqLambda.IsRepeated(lambda, model, ct);
+            if (current is LocalFunctionStatementSyntax) return false;
         }
         return false;
     }
@@ -599,7 +613,7 @@ internal static class DbAccessInspector
         return parts.Count > 1 && !parts[^2].Equals("dbo", StringComparison.OrdinalIgnoreCase) ? $"{parts[^2]}.{parts[^1]}" : parts[^1];
     }
 
-    private static ITypeSymbol? DbSetEntity(ITypeSymbol? type) =>
+    internal static ITypeSymbol? DbSetEntity(ITypeSymbol? type) =>
         type is INamedTypeSymbol { Name: "DbSet", TypeArguments.Length: 1 } set ? set.TypeArguments[0] : null;
 
     // O tipo da entidade já fechado: o T de um repositório genérico vira o tipo da chamada (Tarefa). Sem T
@@ -656,7 +670,7 @@ internal static class DbAccessInspector
     private static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
     // Sem o esquema do repositório: o dos documentos da solution, para dar o nome da tabela de cada entidade.
-    private static async Task<DbSchema> SchemaAsync(Solution solution, string baseDirectory, CancellationToken ct)
+    internal static async Task<DbSchema> LoadSchemaAsync(Solution solution, string baseDirectory, CancellationToken ct)
     {
         var files = new List<SchemaFile>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

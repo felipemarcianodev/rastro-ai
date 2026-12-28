@@ -89,6 +89,7 @@ O teste das consultas de uma tela real (PostgreSQL, 87 tabelas) mostrou que as r
 - **Lista filha e partição:** a leitura sem limite e o `ORDER BY` sem limite não disparam quando o filtro é uma chave estrangeira, declarada ou implícita (a coluna `x_id` com a tabela `x` no esquema). A exceção não vale para a coluna de partição, aquela cujo nome aparece em pelo menos metade das tabelas (o tenant).
 - **Escala de gravidade:** a da análise de consulta passa a crescer com a gravidade (`Low = 0`, `High = 2`), no mesmo sentido dos achados do fluxo.
 - **Banco nos fluxos:** o repositório genérico é fechado pelo tipo da chamada, a chamada por interface é resolvida pelo tipo do receptor, e os achados seguem a cadeia de chamadas até quatro saltos.
+- **Lazy loading (Fase 69, 2026-12-28):** a navegação lida de cada item de uma lista só é achado com prova no código: lazy loading ligado (`UseLazyLoadingProxies` ou `ILazyLoader` na entidade), lista que sai de uma consulta do EF Core e nenhum `Include` ou `AutoInclude` para ela. Sem uma das provas, não há achado.
 
 Sem o banco vivo, o Rastro não sabe o tamanho da tabela: a leitura sem limite numa tabela pequena continua aparecendo, com gravidade baixa.
 

@@ -1586,6 +1586,19 @@ Gravando o episódio 15 da série (draw.io dentro do Rastro), com o pacote 0.13.
 - [ ] **Arrastar um balão no draw.io em tela estreita esconde o desenho.** Em 540 px, soltar um balão abre o painel do passo; o editor encolhe e o desenho sai da área visível, e não volta ao recolher o painel nem ao fechar o passo. Esperado: o arraste não abre o painel (só o clique sem arrastar), ou o editor mantém o enquadramento quando o painel abre e fecha.
 - [ ] **Trocar a direção recarrega o editor inteiro.** O clique em "Horizontal" ou "Vertical" mostra por um instante o grafo de origem e depois "Abrindo o editor draw.io…" e "Carregando…", cerca de 1,5 s, e o desenho novo abre sem enquadrar (passos cortados na borda). Esperado: remontar o desenho dentro do editor já aberto, sem voltar ao grafo, e enquadrar o desenho inteiro ao terminar.
 
+## Fase 69: N+1 na lambda do LINQ e no lazy loading `[x]` (pedido do dono em 2026-12-28)
+
+Um comentário numa postagem perguntou se o Rastro pega o N+1 que nasce do lazy loading na hora de montar o DTO. Não pegava: só contava como laço o `for`, o `foreach`, o `while` e o `do`, e só via chamada que consulta, não a leitura de uma navegação.
+
+- [x] A lambda de um LINQ em memória (`Enumerable`), do `List.ForEach` e do `Parallel` conta como laço, para consulta e para gravação. A lambda que o EF traduz para SQL (árvore de expressão) não conta, nem o que está dentro dela, e a que só monta um `IQueryable` também não.
+- [x] Navegação lida de cada item de uma lista (`pedidos.Select(p => p.Cliente.Nome)`, `foreach`) vira achado quando há prova: lazy loading ligado (`UseLazyLoadingProxies` com navegação virtual, ou `ILazyLoader` na entidade), lista que sai de uma consulta do EF (também por variável, repositório e serviço fino) e nenhum `Include` ou `AutoInclude` para ela. Um achado por navegação em cada método.
+- [x] Sem prova, sem achado: consulta reatribuída, `Include` montado em execução, lista recebida por parâmetro, `LazyLoadingEnabled = false` em algum ponto da solution navegação de volta para a entidade de origem e método que também carrega a entidade da navegação (o EF pode já ter ligado as duas na memória).
+- [x] Decisão: usa o achado de consulta dentro de laço (`QueryInLoop`), com mensagem própria nos três idiomas, como o N+1 de escrita. Tela, API e prompt de melhoria não mudam.
+- [x] Testes `EXT-DBF-040` a `048`, com as fixtures fictícias `LojaLazy`, `LojaLazyLoader` e `LojaSemLazy`.
+- [ ] Leitura da navegação em outro método, que recebe o item: `pedidos.Select(ParaDto)` e `new PedidoDto(p)`.
+- [ ] Sintaxe de consulta (`from p in pedidos select ...`) e grupo de métodos (`ids.Select(repositorio.ObterAsync)`) como laço.
+- [ ] Lazy loading ligado é lido na solution inteira: com dois `DbContext` e só um com proxies, a navegação virtual do outro também vira achado.
+
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 
 O Dependabot propôs o Roslyn 5.12 (`Microsoft.CodeAnalysis.CSharp.Workspaces` e `Workspaces.MSBuild`). Ele exige o MSBuild 18.7.1, e o MSBuild vem do SDK do .NET instalado na máquina de quem usa (MSBuildLocator): o SDK 10.0.1xx traz o MSBuild 18.0, o 10.0.2xx traz o 18.3, e só a faixa 10.0.3xx em diante atende. O dono decidiu ficar no Roslyn 5.9 por ora, e o Dependabot deixou de propor versão nova do Roslyn.
