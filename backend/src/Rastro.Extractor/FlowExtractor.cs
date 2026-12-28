@@ -38,6 +38,7 @@ public static class FlowExtractor
 
         var graph = builder.Build(entryPoint, entryNodeId);
         var inspected = await QualityInspector.InspectAsync(graph, walker, options.Language, ct);
-        return new ExtractionResult(await DbAccessInspector.InspectAsync(inspected, walker, solution, baseDirectory, options.Schema, options.Language, ct), walker.HttpCalls);
+        var withDatabase = await DbAccessInspector.InspectAsync(inspected, walker, solution, baseDirectory, options.Schema, options.Language, ct);
+        return new ExtractionResult(await LazyLoadingInspector.InspectAsync(withDatabase, walker, solution, baseDirectory, options.Schema, options.Language, ct), walker.HttpCalls);
     }
 }
