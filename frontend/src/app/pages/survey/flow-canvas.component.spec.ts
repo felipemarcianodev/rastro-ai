@@ -297,6 +297,22 @@ describe('FlowCanvasComponent: acréscimos da Fase B', () => {
     expect(inner.lastLayoutMs()).toBeLessThan(5000);
   });
 
+  // O botão só guardava a escala: a tela não mudava e a ligação se soltava do passo no arrasto seguinte.
+  it('aproximar e afastar mudam o tamanho do passo na tela', async () => {
+    const { fixture, el } = await render(chain(2));
+    Object.assign(el.style, { position: 'fixed', top: '0', left: '0', width: '1000px', height: '700px' });
+    const width = () => el.querySelector('.flow-node')!.getBoundingClientRect().width;
+    const click = (label: string) => {
+      el.querySelector<HTMLButtonElement>(`.canvas-tools [aria-label="${label}"]`)!.click();
+      fixture.detectChanges();
+    };
+    const before = width();
+    click('Aproximar');
+    expect(width() / before).toBeCloseTo(1.2, 1);
+    click('Afastar');
+    expect(width() / before).toBeCloseTo(1, 1);
+  });
+
   // UX-G-N06
   it('na primeira visita a legenda começa fechada, com o botão Legenda à vista', async () => {
     localStorage.removeItem(LEGEND_KEY);

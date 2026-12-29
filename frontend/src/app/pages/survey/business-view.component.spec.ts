@@ -847,6 +847,23 @@ describe('BusinessViewComponent (Fase 57)', () => {
     expect(el.querySelector('.biz-zoom-value')!.textContent).toBe('25%');
   });
 
+  // WEB-BIZV-083
+  it('botoesDeZoom_redesenhamOCanvasDepoisDeMudarAEscala', async () => {
+    const { fixture, el } = await setup();
+    const canvas = fixture.debugElement.query(By.directive(FCanvasComponent)).componentInstance as FCanvasComponent;
+    const setScale = spyOn(canvas, 'setScale');
+    const redraw = spyOn(canvas, 'redraw');
+
+    for (const button of [...el.querySelectorAll<HTMLButtonElement>('.biz-zoom button')].slice(0, 3)) {
+      setScale.calls.reset();
+      redraw.calls.reset();
+      button.click();
+      expect(setScale).toHaveBeenCalledTimes(1);
+      expect(redraw).toHaveBeenCalledTimes(1);
+      expect(setScale).toHaveBeenCalledBefore(redraw);
+    }
+  });
+
   // WEB-BIZV-051
   it('grade_deDezPixelsEOBalaoTemAAlcaDeArrastar', async () => {
     const { fixture, node } = await setup();

@@ -17,6 +17,7 @@ import {
   middleButtonEventTrigger,
   primaryButtonEventTrigger,
 } from '@foblex/flow';
+import { applyZoom } from './canvas-zoom';
 import { DrawingSwitcherComponent } from './drawing-switcher.component';
 import { Latest } from '../../core/graph/latest';
 import { StepMove, stepFrom } from '../../core/graph/keyboard';
@@ -950,13 +951,13 @@ export class FlowCanvasComponent {
 
   protected zoomIn(): void {
     const canvas = this.canvas();
-    if (canvas) canvas.setScale(Math.min(canvas.getScale() * 1.2, 2));
+    if (canvas) applyZoom(canvas, this.host.nativeElement, Math.min(canvas.getScale() * 1.2, 2));
     this.syncScale();
   }
 
   protected zoomOut(): void {
     const canvas = this.canvas();
-    if (canvas) canvas.setScale(Math.max(canvas.getScale() / 1.2, 0.1));
+    if (canvas) applyZoom(canvas, this.host.nativeElement, Math.max(canvas.getScale() / 1.2, 0.1));
     this.syncScale();
   }
 
