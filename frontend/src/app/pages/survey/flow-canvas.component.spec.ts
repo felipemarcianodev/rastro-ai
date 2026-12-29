@@ -325,6 +325,27 @@ describe('FlowCanvasComponent: acréscimos da Fase B', () => {
     }
   });
 
+  // Com o painel embaixo ou a janela baixa, a coluna de botões passava por cima do botão Legenda.
+  for (const [width, height] of [[1000, 700], [1000, 380], [1000, 292], [360, 242]]) {
+    it(`canvas de ${width} x ${height}: nenhum botão do canvas cobre outro nem sai da área`, async () => {
+      localStorage.removeItem(LEGEND_KEY);
+      const { fixture, el } = await render(chain(2), true);
+      Object.assign(el.style, { position: 'fixed', top: '0', left: '0', width: `${width}px`, height: `${height}px`, zIndex: '9999' });
+      fixture.detectChanges();
+      const area = el.getBoundingClientRect();
+      const boxes = [...el.querySelectorAll('.canvas-tools .btn, .tools-row .btn, .legend-toggle')].map((b) => ({ name: b.textContent!.trim(), r: b.getBoundingClientRect() }));
+      expect(boxes.length).toBeGreaterThan(10);
+      for (const [i, a] of boxes.entries()) {
+        expect(a.r.bottom).withContext(a.name).toBeLessThanOrEqual(area.bottom);
+        expect(a.r.right).withContext(a.name).toBeLessThanOrEqual(area.right);
+        for (const b of boxes.slice(i + 1)) {
+          const overlap = a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom;
+          expect(overlap).withContext(`${a.name} e ${b.name}`).toBeFalse();
+        }
+      }
+    });
+  }
+
   // UX-G-F04
   it('a legenda do caminho fala em passo, não em nó', async () => {
     localStorage.setItem(LEGEND_KEY, 'true');
