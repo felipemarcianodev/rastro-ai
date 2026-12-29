@@ -49,7 +49,7 @@ public class RepositoryCatalog(IOptionsMonitor<RastroOptions> options, INodeRunt
         var root = RootOf(repositoryName);
         if (root is null) return CatalogResult.Fail(CatalogError.RepositoryNotAllowed);
 
-        if (string.IsNullOrWhiteSpace(solutionPath) || Path.IsPathRooted(solutionPath)
+        if (string.IsNullOrWhiteSpace(solutionPath) || IsRefusedPath(solutionPath)
             || !(IsSolutionFile(solutionPath) || IsTsConfig(solutionPath)))
             return CatalogResult.Fail(CatalogError.SolutionPathInvalid);
 
@@ -64,11 +64,17 @@ public class RepositoryCatalog(IOptionsMonitor<RastroOptions> options, INodeRunt
         return CatalogResult.Ok(new ResolvedTarget(repositoryName, root, full, relative, SourceLanguages.FromPath(relative)));
     }
 
+    // Caminho absoluto ou que sobe de pasta, na escrita de qualquer sistema: no Linux, "C:/x" e "..\x" seriam nomes
+    // comuns de arquivo, e a recusa dependeria de onde o Rastro roda.
+    private static bool IsRefusedPath(string path) =>
+        Path.IsPathRooted(path) || path.StartsWith('\\') || path is [_, ':', ..] && char.IsAsciiLetter(path[0])
+        || path.Split('/', '\\').Contains("..");
+
     // Arquivo de código dentro do repositório. Null se o caminho sair da raiz, for absoluto ou não for .cs, .ts ou .html.
     public string? SourceFile(string repositoryName, string relativePath)
     {
         var root = RootOf(repositoryName);
-        if (root is null || string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath)
+        if (root is null || string.IsNullOrWhiteSpace(relativePath) || IsRefusedPath(relativePath)
             || !SourceExtensions.Contains(Path.GetExtension(relativePath), StringComparer.OrdinalIgnoreCase))
             return null;
 
