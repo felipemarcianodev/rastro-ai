@@ -28,6 +28,10 @@ public sealed partial class RepositoryConfigFile(string configPath)
 {
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
+    // Até 1 segundo esperando quem está lendo o arquivo.
+    private const int ReplaceAttempts = 21;
+    private static readonly TimeSpan ReplaceDelay = TimeSpan.FromMilliseconds(50);
+
     // Um processo só grava por vez (a CLI e a API são processos diferentes, mas cada um tem o seu serviço).
     private readonly object _gate = new();
 
@@ -172,11 +176,31 @@ public sealed partial class RepositoryConfigFile(string configPath)
         try
         {
             File.WriteAllText(temp, root.ToJsonString(Indented));
-            File.Move(temp, configPath, overwrite: true);
+            ReplaceConfig(temp);
         }
         finally
         {
             File.Delete(temp);
+        }
+    }
+
+    // O Windows recusa a troca enquanto alguém lê o config.json, e a própria API o relê a cada gravação: dois
+    // cadastros seguidos davam erro 500. A leitura dura milissegundos, então a troca espera e tenta de novo. Passado
+    // o limite, a exceção sobe: aí é falta de permissão, e não uma leitura em andamento.
+    private void ReplaceConfig(string temp)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temp, configPath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException && attempt < ReplaceAttempts)
+            {
+                // Sem log de propósito: a recusa é esperada e passageira, e a última tentativa não cai aqui.
+                Thread.Sleep(ReplaceDelay);
+            }
         }
     }
 }
