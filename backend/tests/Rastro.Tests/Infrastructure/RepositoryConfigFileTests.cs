@@ -34,7 +34,7 @@ public class RepositoryConfigFileTests : IDisposable
     // dois cadastros seguidos caíam nessa janela. O leitor abre como o provedor de configuração do .NET.
     // No Linux a troca nunca é recusada, e o teste só confere o resultado.
     [Fact] // INFRA-CFG-002
-    public async Task Add_ConfigAbertoPorUmLeitor_EsperaALeituraTerminarEGrava()
+    public void Add_ConfigAbertoPorUmLeitor_EsperaALeituraTerminarEGrava()
     {
         var repo = Directory.CreateDirectory(Path.Combine(_folder, "a")).FullName;
         var other = Directory.CreateDirectory(Path.Combine(_folder, "b")).FullName;
@@ -43,13 +43,15 @@ public class RepositoryConfigFileTests : IDisposable
         config.Add("a", repo);
 
         var reader = new FileStream(configPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        var release = Task.Run(async () =>
+        // Thread própria, e não Task.Run: com a suíte cheia, o pool atrasa mais que a espera da gravação (1 segundo).
+        var release = new Thread(() =>
         {
-            await Task.Delay(200);
-            await reader.DisposeAsync();
+            Thread.Sleep(200);
+            reader.Dispose();
         });
+        release.Start();
         var result = config.Add("b", other);
-        await release;
+        release.Join();
 
         Assert.Equal(RepositoryConfigOutcome.Added, result.Outcome);
         Assert.Equal(["a", "b"], config.List().Select(r => r.Name).Order());
