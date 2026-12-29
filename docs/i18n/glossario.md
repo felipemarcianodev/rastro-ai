@@ -67,6 +67,7 @@ Nunca se traduz: Rastro AI, nomes de produto (.NET, Angular, Roslyn, MCP, Claude
 | Método | Method | Método |
 | Decisão | Decision | Decisión |
 | Laço | Loop | Bucle |
+| lazy loading (EF Core; não se traduz) | lazy loading | lazy loading |
 | Tratamento de erro | Error handling | Manejo de errores |
 | Retorno antecipado | Early return | Retorno anticipado |
 | Exceção | Exception | Excepción |

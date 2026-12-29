@@ -51,12 +51,14 @@ public class DesktopTests
     [Fact] // API-JAN-007
     public void Handle_PedidoDePasta_DevolveOCaminhoEscolhido()
     {
-        var response = DesktopBridge.Handle("""{"type":0,"requestId":"pasta-1"}""", () => @"C:\codigo\loja", NullLogger.Instance);
+        // Absoluto no sistema em que o teste roda: C:\ só é absoluto no Windows.
+        var folder = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "codigo", "loja"));
+        var response = DesktopBridge.Handle("""{"type":0,"requestId":"pasta-1"}""", () => folder, NullLogger.Instance);
 
         using var json = JsonDocument.Parse(response!);
         Assert.Equal((int)DesktopMessageType.FolderPicked, json.RootElement.GetProperty("type").GetInt32());
         Assert.Equal("pasta-1", json.RootElement.GetProperty("requestId").GetString());
-        Assert.Equal(@"C:\codigo\loja", json.RootElement.GetProperty("path").GetString());
+        Assert.Equal(folder, json.RootElement.GetProperty("path").GetString());
     }
 
     [Fact] // API-JAN-008
