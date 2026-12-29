@@ -1604,9 +1604,12 @@ Um comentário numa postagem perguntou se o Rastro pega o N+1 que nasce do lazy 
 - [ ] Contexto recebido por interface (`ILojaContext`): com dois `DbContext` e só um com proxies, a navegação virtual do outro ainda vira achado.
 - [ ] Item recebido por construtor primário (`record PedidoDto(Pedido p)`) ou repassado por `: this(...)` e `: base(...)`.
 
-## Correções para a 0.14.0 `[ ]` (pedido do dono em 2026-12-28)
+## Correções para a 0.14.0 `[x]` (pedido do dono em 2026-12-28)
 
 - [x] Botões do canvas em tela baixa: a coluna cobria o botão Legenda e, com o painel embaixo, os últimos botões (Buscar entre eles) ficavam fora da área. Com até 464 px de altura de canvas, os botões passam a três colunas curtas. A legenda abre ao lado da coluna, e a sobra invisível da coluna não rouba mais o clique de "Só o método de entrada". Fica de fora a edição em 390 px ou menos, em que o canvas tem menos de 180 px de altura.
+- [x] Botões Aproximar e Afastar: só mudavam a escala guardada pelo Foblex, sem redesenhar. A tela não mudava de tamanho, e a ligação se soltava dos passos no arrasto seguinte. Valia também para a visão de negócio.
+- [x] Cadastro de repositório no Windows: a troca do `config.json` era recusada quando a API estava relendo o arquivo, e o cadastro devolvia erro 500. A gravação agora espera a leitura, por até 1 segundo.
+- [ ] Depois da 0.14.0: no desenho Mermaid, em tela baixa, a coluna de botões não cabe e os últimos ficam cortados (visto no passo de UX da release).
 
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 
