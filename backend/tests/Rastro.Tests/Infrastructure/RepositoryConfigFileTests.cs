@@ -29,4 +29,30 @@ public class RepositoryConfigFileTests : IDisposable
         Assert.NotNull(JsonNode.Parse(File.ReadAllText(configPath)));
         Assert.Equal(["a", "b"], new RepositoryConfigFile(configPath).List().Select(r => r.Name).Order());
     }
+
+    // No Windows, um arquivo aberto para leitura não pode ser trocado: a API relê o config.json quando ele muda, e
+    // dois cadastros seguidos caíam nessa janela. O leitor abre como o provedor de configuração do .NET.
+    // No Linux a troca nunca é recusada, e o teste só confere o resultado.
+    [Fact] // INFRA-CFG-002
+    public async Task Add_ConfigAbertoPorUmLeitor_EsperaALeituraTerminarEGrava()
+    {
+        var repo = Directory.CreateDirectory(Path.Combine(_folder, "a")).FullName;
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "b")).FullName;
+        var configPath = Path.Combine(_folder, "home", "config.json");
+        var config = new RepositoryConfigFile(configPath);
+        config.Add("a", repo);
+
+        var reader = new FileStream(configPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            await reader.DisposeAsync();
+        });
+        var result = config.Add("b", other);
+        await release;
+
+        Assert.Equal(RepositoryConfigOutcome.Added, result.Outcome);
+        Assert.Equal(["a", "b"], config.List().Select(r => r.Name).Order());
+        Assert.Equal(["config.json"], Directory.GetFiles(Path.GetDirectoryName(configPath)!).Select(Path.GetFileName));
+    }
 }
