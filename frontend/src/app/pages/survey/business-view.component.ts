@@ -13,6 +13,7 @@ import { BusinessExportData, businessToMermaid, businessToSvg, readBusinessColor
 import { businessToDrawio } from '../../core/graph/drawio';
 import { HostLinkOf, fillLinkTemplate } from '../../core/graph/link-template';
 import { LayoutDirection } from '../../core/graph/layout';
+import { applyZoom } from './canvas-zoom';
 import { DrawingSwitcherComponent } from './drawing-switcher.component';
 import { FlowSummary, readingLabel } from '../../core/graph/summary';
 import { AiUse, BusinessFlow, BusinessKind, BusinessLayout, BusinessStep, CodeRef, LabelOrigin, LabelState, RepositoryHostKind, RepositoryLinks, SurveyDetail, aiCan } from '../../core/models';
@@ -495,18 +496,18 @@ export class BusinessViewComponent {
 
   protected zoomIn(): void {
     const canvas = this.canvas();
-    if (canvas) canvas.setScale(Math.min(canvas.getScale() * ZOOM_STEP, ZOOM_MAX));
+    if (canvas) applyZoom(canvas, this.host.nativeElement, Math.min(canvas.getScale() * ZOOM_STEP, ZOOM_MAX));
     this.syncScale();
   }
 
   protected zoomOut(): void {
     const canvas = this.canvas();
-    if (canvas) canvas.setScale(Math.max(canvas.getScale() / ZOOM_STEP, ZOOM_MIN));
+    if (canvas) applyZoom(canvas, this.host.nativeElement, Math.max(canvas.getScale() / ZOOM_STEP, ZOOM_MIN));
     this.syncScale();
   }
 
   protected actualSize(): void {
-    this.canvas()?.setScale(1);
+    applyZoom(this.canvas(), this.host.nativeElement, 1);
     this.syncScale();
   }
 
@@ -535,6 +536,7 @@ export class BusinessViewComponent {
     const canvas = this.canvas();
     if (canvas && scale < ZOOM_MIN) {
       canvas.setScale(ZOOM_MIN);
+      canvas.redraw();
       this.scale.set(ZOOM_MIN);
       return;
     }
