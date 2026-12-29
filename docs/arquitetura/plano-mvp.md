@@ -1604,6 +1604,10 @@ Um comentário numa postagem perguntou se o Rastro pega o N+1 que nasce do lazy 
 - [ ] Contexto recebido por interface (`ILojaContext`): com dois `DbContext` e só um com proxies, a navegação virtual do outro ainda vira achado.
 - [ ] Item recebido por construtor primário (`record PedidoDto(Pedido p)`) ou repassado por `: this(...)` e `: base(...)`.
 
+## Correções para a 0.14.0 `[ ]` (pedido do dono em 2026-12-28)
+
+- [x] Botões do canvas em tela baixa: a coluna cobria o botão Legenda e, com o painel embaixo, os últimos botões (Buscar entre eles) ficavam fora da área. Com até 464 px de altura de canvas, os botões passam a três colunas curtas. A legenda abre ao lado da coluna, e a sobra invisível da coluna não rouba mais o clique de "Só o método de entrada". Fica de fora a edição em 390 px ou menos, em que o canvas tem menos de 180 px de altura.
+
 ## Roslyn 5.12 e o SDK mínimo `[ ]` (decisão do dono em 2026-11-16)
 
 O Dependabot propôs o Roslyn 5.12 (`Microsoft.CodeAnalysis.CSharp.Workspaces` e `Workspaces.MSBuild`). Ele exige o MSBuild 18.7.1, e o MSBuild vem do SDK do .NET instalado na máquina de quem usa (MSBuildLocator): o SDK 10.0.1xx traz o MSBuild 18.0, o 10.0.2xx traz o 18.3, e só a faixa 10.0.3xx em diante atende. O dono decidiu ficar no Roslyn 5.9 por ora, e o Dependabot deixou de propor versão nova do Roslyn.

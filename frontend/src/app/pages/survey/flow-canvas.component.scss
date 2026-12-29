@@ -4,6 +4,7 @@
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  container: flow-canvas / size;
 }
 
 .framework-button {
@@ -41,17 +42,23 @@
   flex-direction: column-reverse;
   align-items: flex-start;
   gap: var(--space-1);
-  // UX-G-N06: aberta, a legenda rola por dentro e para abaixo da coluna de controles do canvas
-  // (aproximar, afastar, enquadrar, desenho e Buscar), sem cobri-los em telas baixas.
-  max-height: calc(100% - 216px - var(--space-4));
+  // UX-G-N06: aberta, a legenda rola por dentro e para abaixo da linha de botões do alto.
+  max-height: calc(100% - 2 * var(--space-4) - 40px);
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
 }
 
 .legend-toggle {
+  flex: none;
   background: var(--surface);
 }
 
 .legend {
-  margin: 0;
+  // Abre ao lado da coluna de botões do canvas, nunca por trás dela.
+  margin: 0 0 0 92px;
   min-height: 0;
   max-width: 100%;
   overflow-y: auto;
@@ -73,6 +80,34 @@
   dt,
   dd {
     margin: 0;
+  }
+}
+
+// Canvas baixo: os botões estão em três colunas (_flow.scss). A linha de botões começa depois delas, e a
+// legenda aberta fica por cima de tudo, como um menu, com o botão de esconder sempre à vista.
+@container flow-canvas (max-height: 464px) {
+  .tools-row {
+    left: 184px;
+  }
+
+  .legend-box {
+    z-index: 5;
+    max-height: calc(100% - 2 * var(--space-4));
+  }
+
+  .legend {
+    margin-left: 0;
+  }
+}
+
+@container flow-canvas (max-height: 464px) and (max-width: 600px) {
+  .tools-row {
+    right: var(--space-4);
+
+    .btn {
+      height: auto;
+      min-height: var(--control-h-sm);
+    }
   }
 }
 
